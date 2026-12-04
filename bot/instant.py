@@ -217,20 +217,25 @@ def do_draft(group):
     g = next((x for x in q if x["group"] == group), None)
     if not g:
         log("group not in queue"); return
+    # Старые записи очереди не содержат recipient: оставляем прежний адресат.
+    recipient = g.get("recipient")
+    if type(recipient) is not int or recipient <= 0:
+        recipient = OWNER
     key = f"{g['src']}:{g['srcMsg']}" if g.get("srcMsg") and re.fullmatch(r"[A-Za-z]\w{3,}", g.get("src") or "") else f"fwd:{group}"
     key = key[:58]
     if api(f"/api/idraft?key={requests.utils.quote(key)}").get("key"):
+        tg("sendMessage", chat_id=recipient, text="Этот пост уже обработан. Повторный черновик не создан.")
         log("already drafted"); api("/api/queue/done", {"group": group}); return
     age_h = (time.time() * 1000 - g["date"]) / 3600e3
     src_line = (f"https://t.me/{g['src']}/{g['srcMsg']}" if key != f"fwd:{group}" else f"переслано: {esc(g['src'])}") + f", пост от {msk(g['date'])}"
     if age_h > 48:
-        tg("sendMessage", chat_id=OWNER, text=f"⏭ Пропущено (посту больше 2 суток): {src_line}", disable_web_page_preview=True)
+        tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (посту больше 2 суток): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
     eur, old_eur = parse_prices(text)
     photos = [download(fid, f"{TMP}/p{i}.jpg") for i, fid in enumerate(g["photos"][:6])]
     if not photos:
-        tg("sendMessage", chat_id=OWNER, text=f"⏭ Пропущено (в посте нет фото): {src_line}", disable_web_page_preview=True)
+        tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (в посте нет фото): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     a = ai(text, photos) or fallback(text)
     a = clean(a, text)
@@ -240,7 +245,7 @@ def do_draft(group):
         a["skip"] = "вещь уже в Украине или Беларуси"
     if a.get("skip") or not eur:
         reason = a.get("skip") or "нет цены в евро"
-        tg("sendMessage", chat_id=OWNER, text=f"⏭ Пропущено ({esc(reason)}): {src_line}\nЕсли это ошибка — перешлите пост ещё раз с пояснением менеджеру.", parse_mode="HTML", disable_web_page_preview=True)
+        tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено ({esc(reason)}): {src_line}\nЕсли это ошибка — перешлите пост ещё раз с пояснением менеджеру.", parse_mode="HTML", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     k = kurs()
     price = price_rub(eur, k)
@@ -261,12 +266,12 @@ def do_draft(group):
     kb = {"inline_keyboard": [[{"text": "💶 Цена и заказ (проверка)", "url": f"https://t.me/ItalBridgeBot/shop?startapp={startapp}"}],
                               [{"text": "✅ Опубликовать сразу", "callback_data": f"ipub:{key}"}, {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
     with open(out, "rb") as fh:
-        res = tg("sendPhoto", files={"photo": ("card.jpg", fh, "image/jpeg")}, chat_id=OWNER, caption=caption, parse_mode="HTML", reply_markup=kb)
+        res = tg("sendPhoto", files={"photo": ("card.jpg", fh, "image/jpeg")}, chat_id=recipient, caption=caption, parse_mode="HTML", reply_markup=kb)
     file_id = res["photo"][-1]["file_id"]
     item = {"brand": a["brand"], "title": a["title"], "price": price, "old": old, "disc": disc, "eur": eur, "oldEur": old_eur if old else None,
             "c": a["weight"], "k": round(k, 2), "cat": a["category"], "men": bool(a.get("men")), "sale": bool(old), "f": 2}
     api("/api/idraft", {"key": key, "html": html, "file_id": file_id, "startapp": startapp, "item": item, "srcDate": g["date"],
-                        "chat": OWNER, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000)})
+                        "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000)})
     api("/api/queue/done", {"group": group})
     log("draft sent")
 
