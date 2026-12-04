@@ -367,6 +367,53 @@ async function onReviewCb(env, q, answer) {
   return answer("");
 }
 
+// Ссылки только на разрешённые публичные каналы поставщика.
+function supplierLink(text) {
+  const match = text.match(/^https?:\/\/t\.me\/(italianshops|italianshopsman)\/([1-9]\d{0,9})(?:\?single)?\/?$/i);
+  return match && { source: match[1].toLowerCase(), messageId: Number(match[2]) };
+}
+
+async function enqueueForward(env, m, fo, chat, name) {
+  const srcChat = fo.chat || fo.sender_chat || {};
+  const src = srcChat.username || srcChat.title || fo.sender_user_name || (fo.sender_user && (fo.sender_user.username || fo.sender_user.first_name)) || "пересылка";
+  const date = (fo.date || m.date) * 1000;
+  const group = m.media_group_id || `${chat}_${m.message_id}`;
+  const photo = m.photo ? m.photo[m.photo.length - 1].file_id : (m.document && /^image\//.test(m.document.mime_type || "") ? m.document.file_id : null);
+  await kvPut(env, `fwdm:${group}:${String(m.message_id).padStart(10, "0")}`,
+    { src, srcMsg: fo.message_id || null, date, photo, text: m.caption || m.text || "", by: name, recipient: chat, ts: Date.now() }, { expirationTtl: 7 * 86400 });
+  // первый кусок альбома (или одиночный пост) — отвечаем и запускаем мгновенный черновик
+  const first = !(await env.DB.get("fwdg:" + group));
+  if (!first) return;
+  await env.DB.put("fwdg:" + group, "1", { expirationTtl: 86400 });
+  const age = (Date.now() - date) / 3600e3;
+  if (age > 48) return send(env, chat, `📥 Принято: <b>${esc(src)}</b>, пост от ${msk(date)}.\n⚠️ Посту больше 2 суток — по правилу свежести в черновик не попадёт.`);
+  const ok = await ghDispatch(env, "draft", { group });
+  return send(env, chat, `📥 Принято: <b>${esc(src)}</b>, пост от ${msk(date)}.` +
+    (ok ? "\n⚡ Черновик с карточкой придёт сюда через ~1–2 минуты." : "\nПопадёт в ближайшие черновики (~9:00 / ~19:00)."));
+
+}
+
+async function enqueueSupplierLink(env, m, link, name) {
+  const chat = m.chat.id;
+  // Telegram возвращает Message с исходной датой, подписью и file_id.
+  // Отправляем копию только в приватный чат редактора, не в канал.
+  const result = await tg(env, "forwardMessage", {
+    chat_id: chat, from_chat_id: "@" + link.source, message_id: link.messageId,
+    disable_notification: true,
+  });
+  const f = result?.result;
+  const fo = f?.forward_origin || (f?.forward_date ? { date: f.forward_date, chat: f.forward_from_chat, message_id: f.forward_from_message_id } : null);
+  if (!result?.ok || !f || !fo || !fo.date || fo.message_id !== link.messageId ||
+      (fo.chat?.username || "").toLowerCase() !== link.source) {
+    return send(env, chat, "Не удалось получить публикацию по ссылке. Перешлите исходный пост поставщика вручную.");
+  }
+  if (!(f.photo?.length || (f.document && /^image\//.test(f.document.mime_type || ""))) || !(f.caption || f.text)) {
+    return send(env, chat, "По ссылке получена неполная публикация. Перешлите весь пост (альбом) с фотографиями и ценой.");
+  }
+  // ID входящего сообщения уникален для редактора; не используем media_group_id копии.
+  return enqueueForward(env, { ...f, message_id: m.message_id, media_group_id: null }, fo, chat, name);
+}
+
 // ---------- обработка апдейтов ----------
 async function onMessage(env, m) {
   const chat = m.chat.id, from = m.from || {}, text = (m.text || m.caption || "").trim();
@@ -381,6 +428,12 @@ async function onMessage(env, m) {
   }
   const admin = await isAdmin(env, from.id);
   const name = from.first_name || from.username || "админ";
+
+  // Ссылка поставщика не должна стать названием товара, трек-номером или отзывом.
+  if (admin && !m.forward_origin && !m.forward_date) {
+    const link = supplierLink(text);
+    if (link) return enqueueSupplierLink(env, m, link, name);
+  }
 
   // клиент заполняет отзыв (в том числе админ, который проверяет сценарий)
   const rvs = await kvGet(env, "rvw:" + chat);
@@ -452,25 +505,8 @@ async function onMessage(env, m) {
       }
     }
     // пересланный пост поставщика → очередь черновиков
-    const fo = m.forward_origin || (m.forward_date ? { date: m.forward_date, chat: m.forward_from_chat } : null);
-    if (fo) {
-      const srcChat = fo.chat || fo.sender_chat || {};
-      const src = srcChat.username || srcChat.title || fo.sender_user_name || (fo.sender_user && (fo.sender_user.username || fo.sender_user.first_name)) || "пересылка";
-      const date = (fo.date || m.date) * 1000;
-      const group = m.media_group_id || `${chat}_${m.message_id}`;
-      const photo = m.photo ? m.photo[m.photo.length - 1].file_id : (m.document && /^image\//.test(m.document.mime_type || "") ? m.document.file_id : null);
-      await kvPut(env, `fwdm:${group}:${String(m.message_id).padStart(10, "0")}`,
-        { src, srcMsg: fo.message_id || null, date, photo, text: m.caption || m.text || "", by: name, ts: Date.now() }, { expirationTtl: 7 * 86400 });
-      // первый кусок альбома (или одиночный пост) — отвечаем и запускаем мгновенный черновик
-      const first = !(await env.DB.get("fwdg:" + group));
-      if (!first) return;
-      await env.DB.put("fwdg:" + group, "1", { expirationTtl: 86400 });
-      const age = (Date.now() - date) / 3600e3;
-      if (age > 48) return send(env, chat, `📥 Принято: <b>${esc(src)}</b>, пост от ${msk(date)}.\n⚠️ Посту больше 2 суток — по правилу свежести в черновик не попадёт.`);
-      const ok = await ghDispatch(env, "draft", { group });
-      return send(env, chat, `📥 Принято: <b>${esc(src)}</b>, пост от ${msk(date)}.` +
-        (ok ? "\n⚡ Черновик с карточкой придёт сюда через ~1–2 минуты." : "\nПопадёт в ближайшие черновики (~9:00 / ~19:00)."));
-    }
+    const fo = m.forward_origin || (m.forward_date ? { date: m.forward_date, chat: m.forward_from_chat, message_id: m.forward_from_message_id } : null);
+    if (fo) return enqueueForward(env, m, fo, chat, name);
     if (/^(\/new(@\w+)?|новый заказ)/i.test(text)) {
       const p = parseNewOrder(text);
       if (p.error) return send(env, chat, p.error + "\n\nИли нажмите «➕ Новый заказ» — бот спросит всё по шагам.", { reply_markup: ADMIN_KB });
@@ -740,7 +776,7 @@ async function api(env, req, url) {
     do { const r = await env.DB.list({ prefix: "fwdm:", cursor });
       const vals = await Promise.all(r.keys.map(k => kvGet(env, k.name)));
       for (let ix = 0; ix < r.keys.length; ix++) { const k = r.keys[ix]; const [, g] = k.name.split(":"); const v = vals[ix]; if (!v) continue;
-        const G = groups[g] ||= { group: g, src: v.src, srcMsg: v.srcMsg, date: v.date, by: v.by, photos: [], text: "" };
+        const G = groups[g] ||= { group: g, src: v.src, srcMsg: v.srcMsg, date: v.date, by: v.by, recipient: v.recipient, photos: [], text: "" };
         if (v.photo) G.photos.push(v.photo); if (v.text && !G.text) G.text = v.text; if (v.srcMsg && !G.srcMsg) G.srcMsg = v.srcMsg; }
       cursor = r.list_complete ? null : r.cursor; } while (cursor);
     return j({ queue: Object.values(groups).sort((a, b) => a.date - b.date) });

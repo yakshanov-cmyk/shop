@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import worker from './worker.js';
+const store = new Map([['admin:lana', '200']]);
+const DB = {get: async k=>store.get(k)??null, put:async(k,v)=>store.set(k,v), delete:async k=>store.delete(k), list:async({prefix})=>({keys:[...store.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})};
+const env={DB,OWNER_ID:'100',LANA_USERNAME:'LanaY777',BOT_TOKEN:'test',GH_TOKEN:'test',API_KEY:'test',WEBHOOK_SECRET:'test'};
+const calls=[]; let behavior='ok', mid=0;
+const now=()=>Math.floor(Date.now()/1000);
+globalThis.fetch=async(url,init)=>{
+ const body=JSON.parse(init.body); const method=String(url).split('/').pop(); calls.push({method,body});
+ if(method==='dispatches')return {status:204};
+ if(method==='forwardMessage')return {json:async()=>behavior==='denied'?{ok:false}:({ok:true,result:{message_id:99,date:now(),photo:[{file_id:'photo'}],caption:behavior==='partial'?'':'#Gucci 990€-%=250€',forward_origin:{type:'channel',chat:{username:body.from_chat_id.slice(1)},message_id:body.message_id,date:behavior==='old'?now()-49*3600:now()}}})};
+ return {json:async()=>({ok:true,result:{message_id:99}})};
+};
+const hook=u=>worker.fetch(new Request('https://w/tg',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'test'},body:JSON.stringify(u)}),env);
+const msg=(id,text,extra={})=>hook({message:{message_id:++mid,date:now(),chat:{id,type:'private'},from:{id,first_name:'Editor'},text,...extra}});
+const queue=async()=>await (await worker.fetch(new Request('https://w/api/queue',{headers:{'X-Api-Key':'test'}}),env)).json();
+const url='https://t.me/italianshops/19288';
+await msg(200,url); assert.equal((await queue()).queue[0].recipient,200); assert.equal((await queue()).queue[0].srcMsg,19288); assert.equal(calls.filter(c=>c.method==='dispatches').length,1); assert.equal(calls.find(c=>c.method==='forwardMessage').body.chat_id,200);
+await msg(100,url); assert.ok((await queue()).queue.some(q=>q.recipient===100));
+await msg(300,url); assert.equal(calls.filter(c=>c.method==='forwardMessage').length,2);
+behavior='denied'; await msg(200,url); assert.match(calls.at(-1).body.text,/вручную/); assert.equal((await queue()).queue.length,2);
+behavior='partial'; await msg(200,url); assert.match(calls.at(-1).body.text,/неполная/); assert.equal((await queue()).queue.length,2);
+behavior='old'; await msg(200,url); assert.match(calls.at(-1).body.text,/больше 2 суток/); assert.equal(calls.filter(c=>c.method==='dispatches').length,2);
+behavior='ok'; store.set('draft:200',JSON.stringify({step:'item'})); await msg(200,url); assert.equal(JSON.parse(store.get('draft:200')).step,'item');
+await msg(200,'',{caption:'250€',photo:[{file_id:'f'}],forward_origin:{type:'channel',chat:{username:'italianshops'},message_id:19289,date:now()}}); assert.ok((await queue()).queue.some(q=>q.srcMsg===19289&&q.recipient===200));
+assert.ok(calls.filter(c=>c.method==='dispatches').every(c=>c.body.event_type==='draft'));
+console.log('PASS: manager/owner links, unauthorized user, denied/partial/old post, order wizard, manual forwards, no publish dispatch');
