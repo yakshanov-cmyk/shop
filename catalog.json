@@ -1,6 +1,24 @@
 {
- "updated": "2026-11-25",
+ "updated": "2026-12-05",
  "items": [
+  {
+   "post": 13565,
+   "brand": "Gucci",
+   "title": "новинка",
+   "price": 10300,
+   "old": null,
+   "disc": null,
+   "eur": 90,
+   "oldEur": null,
+   "c": "1",
+   "k": 94.79,
+   "cat": "одежда",
+   "men": false,
+   "sale": false,
+   "date": "2026-12-05",
+   "img": "img/13565.jpg",
+   "f": 2
+  },
   {
    "post": 13560,
    "brand": "Luisa Spagnoli",
