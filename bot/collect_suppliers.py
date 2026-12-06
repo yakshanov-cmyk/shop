@@ -1,0 +1,97 @@
+"""Collect recent supplier posts from public Telegram channel previews."""
+import datetime as dt
+import re
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
+from bs4 import BeautifulSoup
+from instant import OWNER, TMP, api, make_draft, tg
+
+CHANNELS = ("italianshops", "italianshopsman")
+
+
+def posts(channel, cutoff):
+    before = None
+    while True:
+        response = requests.get(f"https://t.me/s/{channel}", params={"before": before} if before else {}, timeout=30)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.content, "html.parser")
+        messages = soup.select(".tgme_widget_message[data-post]")
+        if not messages:
+            raise RuntimeError(f"Public preview unavailable for {channel}")
+        ids = []
+        reached_cutoff = False
+        for message in messages:
+            source, number = message["data-post"].split("/")
+            if source.lower() != channel:
+                continue
+            ids.append(int(number))
+            date = dt.datetime.fromisoformat(message.select_one(".tgme_widget_message_date time")["datetime"]).timestamp()
+            if date < cutoff:
+                reached_cutoff = True
+                continue
+            caption = message.select_one(".tgme_widget_message_text")
+            images = []
+            for node in message.select(".tgme_widget_message_photo_wrap[style]"):
+                match = re.search(r"""url\(['"]?([^'")]+)""", node["style"])
+                if match:
+                    url = match[1]
+                    host = urlparse(url).hostname or ""
+                    if url.startswith("https://") and host.endswith((".telegram-cdn.org", ".telesco.pe", ".cdn-telegram.org", ".cdn-telegram.me")):
+                        images.append(url)
+                    else:
+                        raise RuntimeError("Unexpected Telegram image host")
+            if caption and images:
+                yield {"src": channel, "srcMsg": int(number), "date": int(date * 1000),
+                       "text": caption.get_text(" ", strip=True), "group": f"{channel}-{number}"}, images
+        if not ids or (before and min(ids) >= before):
+            raise RuntimeError(f"Pagination stopped advancing for {channel}")
+        if reached_cutoff or not soup.select_one(".tme_messages_more[data-before]"):
+            return
+        before = min(ids)
+
+
+def download_images(urls):
+    paths = []
+    for index, url in enumerate(urls[:6]):
+        response = requests.get(url, timeout=30)
+        response.raise_for_status()
+        path = Path(TMP) / f"supplier-{index}.jpg"
+        path.write_bytes(response.content)
+        paths.append(str(path))
+    return paths
+
+
+def collect():
+    cutoff = time.time() - 48 * 3600
+    lana = api("/api/state").get("lana")
+    failures = 0
+    for channel in CHANNELS:
+        try:
+            for post, urls in posts(channel, cutoff):
+                key = f"{channel}:{post['srcMsg']}"
+                draft = api(f"/api/idraft?key={key}")
+                if not draft.get("key"):
+                    if not draft.get("missing"):
+                        raise RuntimeError("Unexpected draft lookup response")
+                    make_draft(post, lambda: download_images(urls))
+                    draft = api(f"/api/idraft?key={key}")
+                if draft.get("chat") == OWNER and lana and lana != OWNER and not draft.get("supplier_copy"):
+                    decision = api(f"/api/dec?key={key}")
+                    if decision:
+                        continue
+                    markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
+                                                   {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+                    copy = tg("copyMessage", chat_id=lana, from_chat_id=OWNER, message_id=draft["msg"], reply_markup=markup)
+                    api("/api/idraft", {**draft, "supplier_copy": copy["message_id"]})
+        except Exception as error:
+            print(f"{channel}: {type(error).__name__}", flush=True)
+            failures += 1
+    if failures or not lana:
+        raise RuntimeError("Supplier collection or reviewer delivery incomplete")
+
+
+if __name__ == "__main__":
+    collect()
