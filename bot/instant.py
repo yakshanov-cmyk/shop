@@ -55,6 +55,7 @@ def tg(method, files=None, **params):
 def api(path, body=None):
     h = {"X-Api-Key": BOT, "User-Agent": "ItalBridge-actions"}
     r = requests.post(W + path, json=body, headers=h, timeout=40) if body is not None else requests.get(W + path, headers=h, timeout=40)
+    r.raise_for_status()
     return r.json()
 
 
@@ -217,6 +218,11 @@ def do_draft(group):
     g = next((x for x in q if x["group"] == group), None)
     if not g:
         log("group not in queue"); return
+    make_draft(g)
+
+
+def make_draft(g, photo_loader=None):
+    group = g["group"]
     # Старые записи очереди не содержат recipient: оставляем прежний адресат.
     recipient = g.get("recipient")
     if type(recipient) is not int or recipient <= 0:
@@ -233,7 +239,9 @@ def do_draft(group):
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
     eur, old_eur = parse_prices(text)
-    photos = [download(fid, f"{TMP}/p{i}.jpg") for i, fid in enumerate(g["photos"][:6])]
+    if photo_loader and not eur:
+        return
+    photos = photo_loader() if photo_loader else [download(fid, f"{TMP}/p{i}.jpg") for i, fid in enumerate(g["photos"][:6])]
     if not photos:
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (в посте нет фото): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
@@ -245,6 +253,8 @@ def do_draft(group):
         a["skip"] = "вещь уже в Украине или Беларуси"
     if a.get("skip") or not eur:
         reason = a.get("skip") or "нет цены в евро"
+        if photo_loader:
+            return
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено ({esc(reason)}): {src_line}\nЕсли это ошибка — перешлите пост ещё раз с пояснением менеджеру.", parse_mode="HTML", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     k = kurs()
@@ -272,7 +282,8 @@ def do_draft(group):
             "c": a["weight"], "k": round(k, 2), "cat": a["category"], "men": bool(a.get("men")), "sale": bool(old), "f": 2}
     api("/api/idraft", {"key": key, "html": html, "file_id": file_id, "startapp": startapp, "item": item, "srcDate": g["date"],
                         "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000)})
-    api("/api/queue/done", {"group": group})
+    if not photo_loader:
+        api("/api/queue/done", {"group": group})
     log("draft sent")
 
 
