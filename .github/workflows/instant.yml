@@ -3,8 +3,11 @@ on:
   repository_dispatch:
     types: [draft, publish]
   schedule:
-    # 09:00 and 19:00 Moscow time (UTC+3).
-    - cron: '0 6,16 * * *'
+    # Regular runs at 09:00 and 19:00 Moscow time (UTC+3).
+    - cron: '0 6 * * *'
+    - cron: '0 16 * * *'
+    # One-time test on 2026-12-06. The date guard prevents annual repeats.
+    - cron: '0 15 6 12 *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -43,6 +46,14 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const schedule = context.payload.schedule;
+            const testDay = new Date().toISOString().slice(0, 10) === '2026-12-06';
+            if (context.eventName === 'schedule' &&
+                ((schedule === '0 15 6 12 *' && !testDay) ||
+                 (schedule === '0 16 * * *' && testDay))) {
+              core.info('Skipped for the one-time 18:00 Moscow test');
+              return;
+            }
             if (!process.env.BOT_TOKEN) throw new Error('BOT_TOKEN is missing');
             const response = await fetch('https://italbridge.italbridge-1cd0ad.workers.dev/api/queue', {
               headers: {
