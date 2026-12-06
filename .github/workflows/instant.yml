@@ -2,6 +2,10 @@ name: instant
 on:
   repository_dispatch:
     types: [draft, publish]
+  schedule:
+    # 09:00 and 19:00 Moscow time (UTC+3).
+    - cron: '0 6,16 * * *'
+  workflow_dispatch:
 permissions:
   contents: write
   models: read
@@ -10,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   run:
+    if: github.event_name == 'repository_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -27,3 +32,45 @@ jobs:
           git config user.name "ItalBridge bot"
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
+  sweep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+    steps:
+      - name: Retry pending drafts from the Cloudflare queue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if (!process.env.BOT_TOKEN) throw new Error('BOT_TOKEN is missing');
+            const response = await fetch('https://italbridge.italbridge-1cd0ad.workers.dev/api/queue', {
+              headers: {
+                'X-Api-Key': process.env.BOT_TOKEN,
+                'User-Agent': 'ItalBridge-actions',
+              },
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!response.ok) throw new Error(`Cloudflare queue returned HTTP ${response.status}`);
+            const { queue } = await response.json();
+            if (!Array.isArray(queue)) throw new Error('Cloudflare did not return a queue');
+
+            const oldest = Date.now() - 48 * 60 * 60 * 1000;
+            const groups = new Set(queue
+              .filter(item => item && typeof item.group === 'string' && item.group &&
+                Number.isFinite(item.date) && item.date >= oldest)
+              .map(item => item.group));
+            let failed = 0;
+            for (const group of groups) {
+              try {
+                await github.rest.repos.createDispatchEvent({
+                  ...context.repo,
+                  event_type: 'draft',
+                  client_payload: { group },
+                });
+              } catch {
+                failed++;
+              }
+            }
+            core.info(`Draft jobs requested: ${groups.size - failed}`);
+            if (failed) throw new Error(`Failed to request ${failed} draft job(s)`);
