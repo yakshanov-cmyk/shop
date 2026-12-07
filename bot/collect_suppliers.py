@@ -67,6 +67,7 @@ def download_images(urls):
 def collect():
     cutoff = time.time() - 48 * 3600
     lana = api("/api/state").get("lana")
+    created = 0
     failures = 0
     for channel in CHANNELS:
         try:
@@ -78,6 +79,8 @@ def collect():
                         raise RuntimeError("Unexpected draft lookup response")
                     make_draft(post, lambda: download_images(urls))
                     draft = api(f"/api/idraft?key={key}")
+                    if draft.get("key"):
+                        created += 1
                 if draft.get("chat") == OWNER and lana and lana != OWNER and not draft.get("supplier_copy"):
                     decision = api(f"/api/dec?key={key}")
                     if decision:
@@ -88,6 +91,22 @@ def collect():
                     api("/api/idraft", {**draft, "supplier_copy": copy["message_id"]})
         except Exception as error:
             print(f"{channel}: {type(error).__name__}", flush=True)
+            failures += 1
+    status = (f"Новых черновиков на согласование: {created}." if created else
+              "Новых черновиков на согласование нет.")
+    if failures:
+        status += " Часть каналов проверить не удалось."
+    text = "ItalBridge · Проверка поставщиков завершена. " + status
+    for role, chat in (("owner", OWNER), ("manager", lana)):
+        if not chat or (role == "manager" and chat == OWNER):
+            continue
+        try:
+            sent = tg("sendMessage", chat_id=chat, text=text)
+            if str(sent["chat"]["id"]) != str(chat) or not sent.get("message_id"):
+                raise RuntimeError("Unexpected Telegram receipt")
+            print(f"Collection summary accepted: {role}, new drafts: {created}", flush=True)
+        except Exception as error:
+            print(f"Summary delivery failed: {role}, {type(error).__name__}", flush=True)
             failures += 1
     if failures or not lana:
         raise RuntimeError("Supplier collection or reviewer delivery incomplete")
