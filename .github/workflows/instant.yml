@@ -82,7 +82,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q pillow requests beautifulsoup4
-      - name: Collect supplier posts for review
+      - name: Collect supplier posts and confirm delivery to reviewers
         if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
