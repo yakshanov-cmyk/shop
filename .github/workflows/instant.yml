@@ -96,7 +96,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q pillow requests
-      - name: Send euro rate to moderators
+      - name: Send or refresh the morning euro draft
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: python3 bot/euro_draft.py
