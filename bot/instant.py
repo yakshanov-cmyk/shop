@@ -354,15 +354,19 @@ def do_publish(key):
     api("/api/published", {"key": key, "post": n})
     tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"], reply_markup={"inline_keyboard": [[{"text": f"✅ Опубликовано №{n}", "url": f"https://t.me/buyitru/{n}"}]]})
     log("published", n)
-    # дубль в сообщество ВКонтакте (если задан секрет VK_TOKEN)
-    if os.environ.get("VK_TOKEN"):
+    # Товарный дубль в ВК только с фото; без ключа стены запись не создаем.
+    vk_wall_token = os.environ.get("VK_WALL_TOKEN")
+    if vk_wall_token:
         try:
             import vk as vkmod
-            vid = vkmod.post(os.environ["VK_TOKEN"], vkmod.tg_to_vk(d["html"]), vkmod.tg_file(BOT, d["file_id"]))
-            log("vk", vid)
+            vid = vkmod.post(vk_wall_token, vkmod.tg_to_vk(d["html"]), vkmod.tg_file(BOT, d["file_id"]))
+            log("vk photo confirmed", vid)
         except Exception as e:
             log("vk error", str(e)[:200])
-            tg("sendMessage", chat_id=OWNER, text=f"Пост №{n} вышел в Telegram, но в ВК не опубликовался ({str(e)[:100]}).")
+            tg("sendMessage", chat_id=OWNER, text=f"Пост №{n} вышел в Telegram. Дублирование в ВК не подтверждено: {str(e)[:150]}.")
+    elif os.environ.get("VK_TOKEN"):
+        log("vk photo skipped: wall credential missing")
+        tg("sendMessage", chat_id=OWNER, text=f"Пост №{n} вышел в Telegram. ВК пропущен: не настроена загрузка фото на стену.")
     # каталог и навигатор
     try:
         git("pull", "-q", "--rebase", "origin", "main")
