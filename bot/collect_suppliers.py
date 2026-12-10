@@ -9,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 from instant import OWNER, TMP, api, make_draft, tg
 from gallery import allowed_cdn
+from editorial import editorial_type
 
 CHANNELS = ("italianshops", "italianshopsman")
 
@@ -46,12 +47,13 @@ def posts(channel, cutoff):
                         raise RuntimeError("Unexpected Telegram image host")
             video = next(((node.get("src") or node.get("data-src")) for node in message.select("video[src], video[data-src], video source[src]")
                           if allowed_cdn(node.get("src") or node.get("data-src") or "")), None)
-            if caption and images:
+            caption_text = caption.get_text(" ", strip=True) if caption else ""
+            if (caption_text and images) or video or editorial_type(caption_text, False, False, False):
                 media = [{"kind": "photo", "url": url} for url in images[:5]]
                 if video:
                     media.append({"kind": "video", "url": video})
                 yield {"src": channel, "srcMsg": int(number), "date": int(date * 1000),
-                       "text": caption.get_text(" ", strip=True), "group": f"{channel}-{number}", "media": media}, images
+                       "text": caption_text, "group": f"{channel}-{number}", "media": media}, images
         if not ids or (before and min(ids) >= before):
             raise RuntimeError(f"Pagination stopped advancing for {channel}")
         if reached_cutoff or not soup.select_one(".tme_messages_more[data-before]"):
