@@ -76,6 +76,7 @@ button:disabled { opacity: .45; cursor: default; }
 .item .pr s { font-size: 12px; font-weight: 400; color: var(--hint); }
 .item .badge { font-size: 11px; font-weight: 700; color: #fff; background: #C8412B; border-radius: 6px; padding: 1px 6px; }
 .nores { text-align: center; color: var(--hint); padding: 28px 8px; font-size: 14px; }
+.postlink[hidden] { display: none !important; }
 .postlink { display: inline-block; margin-top: 10px; font-size: 14px; color: var(--accent); text-decoration: none; }
 .tabs.three button { padding: 10px 2px; font-size: 13px; white-space: nowrap; flex: 1 1 auto; width: auto; }
 .rsum { display: flex; align-items: baseline; gap: 8px; }
@@ -147,9 +148,9 @@ button:disabled { opacity: .45; cursor: default; }
 <section class="card" id="product" hidden>
 <h2>🛍 Товар из канала</h2>
 <div id="pinfo"></div>
-<div id="post"></div>
+<div id="post" class="note" aria-live="polite"></div>
 <div id="oldprice" class="note" hidden></div>
-<a class="postlink" id="postlink" href="#" hidden>Открыть пост в канале →</a>
+<a class="postlink" id="postlink" target="_blank" rel="noopener" hidden>Открыть пост в канале →</a>
 </section>
 
 <section class="card" id="prevs" hidden></section>
@@ -312,33 +313,53 @@ function productLabel(p) {
   return vk ? base : base + " https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
 }
 function setItemLabel(p) { const v = productLabel(p); $("item").value = v; $("item").dataset.auto = v; }
+function renderProductPreview(p) {
+  const hasPost = /^\d+$/.test(String(p.post || ""));
+  const info = p.info || (hasPost ? ALL_ITEMS.find(x => String(x.post) === String(p.post) && !x.hidden) : null);
+  const link = $("postlink");
+  $("product").hidden = !hasPost && !info;
+  link.hidden = !hasPost;
+  link.style.display = hasPost ? "" : "none";
+  if (hasPost) link.href = "https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
+  else link.removeAttribute("href");
+  $("pinfo").innerHTML = "";
+  $("post").textContent = "";
+  if (!info) {
+    if (hasPost) $("post").textContent = catalogSettled ? "Фото в каталоге пока недоступно. Его можно посмотреть в посте." : "Загружаем карточку товара…";
+    return;
+  }
+  $("pinfo").innerHTML =
+    '<div style="font-weight:700">' + esc(info.brand) + '</div><div style="color:var(--hint);font-size:14px">' + esc(cap(info.title)) + '</div>' +
+    '<div style="font-size:20px;font-weight:700;margin-top:4px">' + rub(info.price) + '</div>';
+  if (info.img) {
+    const img = document.createElement("img");
+    img.alt = info.brand + " — " + info.title;
+    img.style.cssText = "width:100%;border-radius:10px;display:block;margin-bottom:10px";
+    img.addEventListener("error", () => {
+      if (img.parentNode !== $("pinfo")) return;
+      img.remove();
+      $("post").textContent = "Фото не загрузилось. Откройте пост в канале.";
+    });
+    img.src = info.img;
+    $("pinfo").prepend(img);
+  }
+}
+$("postlink").addEventListener("click", event => {
+  const link = event.currentTarget;
+  if (link.hidden || !link.hasAttribute("href")) { event.preventDefault(); return; }
+  if (tg && tg.initData && typeof tg.openTelegramLink === "function") {
+    try {
+      tg.openTelegramLink(link.href);
+      event.preventDefault();
+    } catch (e) { /* Fall back to the regular Telegram link. */ }
+  }
+});
 function showProduct(p) {
   product = p;
   productKurs = kursNow(p);
-  $("product").hidden = false;
-  $("post").innerHTML = "";
-  $("pinfo").innerHTML = p.info ? '<img src="' + esc(p.info.img) + '" alt="" style="width:100%;border-radius:10px;display:block;margin-bottom:10px">' +
-    '<div style="font-weight:700">' + esc(p.info.brand) + '</div><div style="color:var(--hint);font-size:14px">' + esc(cap(p.info.title)) + '</div>' +
-    '<div style="font-size:20px;font-weight:700;margin-top:4px">' + rub(p.info.price) + '</div>' : "";
+  renderProductPreview(p);
   $("oldprice").hidden = true;
-  $("postlink").hidden = true;
-  if (p.post && !p.info) {
-    const sc = document.createElement("script");
-    sc.async = true;
-    sc.src = "https://telegram.org/js/telegram-widget.js?22";
-    sc.setAttribute("data-telegram-post", CONFIG.CHANNEL + "/" + p.post);
-    sc.setAttribute("data-width", "100%");
-    sc.setAttribute("data-userpic", "false");
-    $("post").appendChild(sc);
-    setItemLabel(p);
-    $("postlink").href = "https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
-    $("postlink").hidden = false;
-  }
-  if (p.post && p.info) {
-    setItemLabel(p);
-    $("postlink").href = "https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
-    $("postlink").hidden = false;
-  }
+  if (p.post) setItemLabel(p);
   if (p.cat) $("cat").value = p.cat;
   if (p.eur) {
     $("eur").value = String(p.eur).replace(".", ",");
@@ -452,18 +473,27 @@ $("reset").addEventListener("click", () => {
   render();
 });
 fetch("catalog.json?v=" + Date.now()).then(r => r.json()).then(d => {
-  ALL_ITEMS = d.items || [];
+  ALL_ITEMS = Array.isArray(d.items) ? d.items : [];
+  catalogSettled = true;
   ITEMS = ALL_ITEMS.filter(i => !i.hidden);
   repriceCatalog();
   [...new Set(ITEMS.map(i => i.brand))].sort((a, b) => a.localeCompare(b)).forEach(b => {
     const o = document.createElement("option"); o.value = b; o.textContent = b; $("brand").appendChild(o);
   });
   render();
+  if (product.post) {
+    renderProductPreview(product);
+    if ($("item").value === $("item").dataset.auto) setItemLabel(product);
+  }
   drawProductReviews();
-}).catch(() => { $("count").textContent = "Каталог не загрузился — обновите страницу."; });
+}).catch(() => {
+  catalogSettled = true;
+  $("count").textContent = "Каталог не загрузился — обновите страницу.";
+  if (product.post) renderProductPreview(product);
+});
 
 /* ---------- отзывы ---------- */
-let ALL_ITEMS = [], REVIEWS = [];
+let ALL_ITEMS = [], REVIEWS = [], catalogSettled = false;
 const brandOfPost = post => { const it = ALL_ITEMS.find(i => String(i.post) === String(post)); return it ? it.brand : ""; };
 const starLine = n => "★".repeat(n) + "☆".repeat(5 - n);
 const ruDate = d => String(d || "").split("-").reverse().join(".");
