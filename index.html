@@ -150,7 +150,9 @@ button:disabled { opacity: .45; cursor: default; }
 <div id="pinfo"></div>
 <div id="post" class="note" aria-live="polite"></div>
 <div id="oldprice" class="note" hidden></div>
-<a class="postlink" id="postlink" target="_blank" rel="noopener" hidden>Открыть пост в канале →</a>
+<a class="postlink" id="postlink" hidden>Открыть пост в канале →</a>
+<button type="button" class="linkbtn" id="copyPost" hidden>Скопировать ссылку</button>
+<div id="postCopyNote" class="note" aria-live="polite"></div>
 </section>
 
 <section class="card" id="prevs" hidden></section>
@@ -242,10 +244,12 @@ function okKurs(v) { return isFinite(v) && v > 30 && v < 300 ? v : null; }
 
 /* ---------- параметры из ссылки ---------- */
 function startParam() {
-const fromTg = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-if (fromTg) return fromTg;
-const q = new URLSearchParams(location.search);
-return q.get("tgWebAppStartParam") || q.get("startapp") || "";
+ const q = new URLSearchParams(location.search);
+ const hash = new URLSearchParams(location.hash.slice(1).replace(/^\?/, ""));
+ const fromTg = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+ const rawTg = new URLSearchParams(hash.get("tgWebAppData") || q.get("tgWebAppData") || "");
+ return q.get("tgWebAppStartParam") || q.get("startapp") || hash.get("tgWebAppStartParam") ||
+   rawTg.get("start_param") || fromTg || "";
 }
 function parseProduct(s) {
 const out = {};
@@ -319,6 +323,10 @@ function renderProductPreview(p) {
   const link = $("postlink");
   $("product").hidden = !hasPost && !info;
   link.hidden = !hasPost;
+  $("copyPost").hidden = !hasPost;
+  $("copyPost").style.display = hasPost ? "" : "none";
+  if (!hasPost || link.getAttribute("href") !== "https://t.me/" + CONFIG.CHANNEL + "/" + p.post)
+    $("postCopyNote").textContent = "";
   link.style.display = hasPost ? "" : "none";
   if (hasPost) link.href = "https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
   else link.removeAttribute("href");
@@ -347,11 +355,22 @@ function renderProductPreview(p) {
 $("postlink").addEventListener("click", event => {
   const link = event.currentTarget;
   if (link.hidden || !link.hasAttribute("href")) { event.preventDefault(); return; }
-  if (tg && tg.initData && typeof tg.openTelegramLink === "function") {
+  const nativeClient = tg && (tg.initData || (tg.platform && !["unknown", "web", "weba", "webk"].includes(tg.platform)));
+  if (nativeClient && typeof tg.openTelegramLink === "function") {
     try {
       tg.openTelegramLink(link.href);
       event.preventDefault();
     } catch (e) { /* Fall back to the regular Telegram link. */ }
+  }
+});
+$("copyPost").addEventListener("click", async () => {
+  const link = $("postlink");
+  if (link.hidden || !link.hasAttribute("href")) return;
+  try {
+    await navigator.clipboard.writeText(link.href);
+    $("postCopyNote").textContent = "Ссылка скопирована.";
+  } catch (e) {
+    $("postCopyNote").textContent = link.href;
   }
 });
 function showProduct(p) {
