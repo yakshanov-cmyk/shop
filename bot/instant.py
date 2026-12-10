@@ -16,7 +16,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from card import card, thumb  # noqa: E402
-from gallery import draft_media, fetch_media, write_gallery  # noqa: E402
+from gallery import IMAGE_LIMIT, VIDEO_LIMIT, draft_media, fetch_media, write_gallery  # noqa: E402
+from editorial import editorial_type, editorial_caption  # noqa: E402
 
 BOT = os.environ.get("BOT_TOKEN", "")
 GH = os.environ.get("GITHUB_TOKEN", "")
@@ -260,6 +261,55 @@ def do_draft(group):
     make_draft(g)
 
 
+def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader):
+    html_text = editorial_caption(kind, text, esc)
+    priv = "\n\n🔒 Источник для проверки: " + esc(src_line)
+    markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
+                                    {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+    video = next((x for x in media if x["kind"] == "video"), None)
+    photo = next((x for x in media if x["kind"] == "photo"), None)
+    data = {"key": key, "html": html_text, "srcDate": g["date"], "post_type": kind, "chat": recipient}
+    result = None
+    caption = "📝 Отдельный черновик · не попадёт в каталог\n\n" + html_text + priv
+    if video:
+        try:
+            content = (fetch_media(video["url"], VIDEO_LIMIT) if video.get("url")
+                       else load_gallery_tg(video["file_id"], VIDEO_LIMIT))
+            if content[4:8] != b"ftyp":
+                raise ValueError("not a supported MP4")
+        except (ValueError, KeyError, OSError, requests.RequestException, RuntimeError) as error:
+            log("editorial video unavailable", type(error).__name__)
+            caption += "\n⚠️ Видео не удалось приложить. Проверьте черновик перед публикацией."
+        else:
+            result = tg("sendVideo", files={"video": ("video.mp4", io.BytesIO(content), "video/mp4")},
+                        chat_id=recipient, caption=caption, parse_mode="HTML", supports_streaming=True, reply_markup=markup)
+            data["editorial_video"] = result["video"]["file_id"]
+    if result is None and photo:
+        try:
+            content = (fetch_media(photo["url"], IMAGE_LIMIT) if photo.get("url")
+                       else load_gallery_tg(photo["file_id"], IMAGE_LIMIT))
+        except (ValueError, KeyError, OSError, requests.RequestException, RuntimeError) as error:
+            log("editorial photo unavailable", type(error).__name__)
+            caption += "\n⚠️ Фото не удалось приложить."
+        else:
+            result = tg("sendPhoto", files={"photo": ("photo.jpg", io.BytesIO(content), "image/jpeg")},
+                        chat_id=recipient, caption=caption, parse_mode="HTML", reply_markup=markup)
+            data["editorial_photo"] = result["photo"][-1]["file_id"]
+    if result is None:
+        if not text.strip():
+            if not photo_loader:
+                api("/api/queue/done", {"group": g["group"]})
+            return
+        result = tg("sendMessage", chat_id=recipient, text=caption, parse_mode="HTML",
+                    disable_web_page_preview=True, reply_markup=markup)
+    data["msg"] = result["message_id"]
+    if not api("/api/idraft", data).get("ok"):
+        raise RuntimeError("Could not save editorial draft")
+    if not photo_loader:
+        api("/api/queue/done", {"group": g["group"]})
+    log("editorial draft sent", kind)
+
+
 def make_draft(g, photo_loader=None):
     group = g["group"]
     # Старые записи очереди не содержат recipient: оставляем прежний адресат.
@@ -278,6 +328,12 @@ def make_draft(g, photo_loader=None):
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
     eur, old_eur = parse_prices(text)
+    media = draft_media(g)
+    kind = editorial_type(text, bool(g.get("photos")) or any(m["kind"] == "photo" for m in media),
+                          any(m["kind"] == "video" for m in media), bool(eur))
+    if kind:
+        make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader)
+        return
     if photo_loader and not eur:
         return
     photos = photo_loader() if photo_loader else [download(fid, f"{TMP}/p{i}.jpg") for i, fid in enumerate(g["photos"][:6])]
@@ -374,6 +430,20 @@ def do_publish(key):
         log("nothing to do"); return
     if (time.time() * 1000 - d["srcDate"]) / 3600e3 > 72:
         tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"], reply_markup={"inline_keyboard": [[{"text": "⌛ Устарел — не опубликован", "callback_data": "noop"}]]})
+        return
+    if d.get("post_type") in ("promo", "video"):
+        if d.get("editorial_video"):
+            res = tg("sendVideo", chat_id=CHANNEL, video=d["editorial_video"], caption=d["html"],
+                     parse_mode="HTML", supports_streaming=True)
+        elif d.get("editorial_photo"):
+            res = tg("sendPhoto", chat_id=CHANNEL, photo=d["editorial_photo"], caption=d["html"], parse_mode="HTML")
+        else:
+            res = tg("sendMessage", chat_id=CHANNEL, text=d["html"], parse_mode="HTML", disable_web_page_preview=True)
+        n = res["message_id"]
+        api("/api/published", {"key": key, "post": n})
+        tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"],
+           reply_markup={"inline_keyboard": [[{"text": f"✅ Опубликовано №{n}", "url": f"https://t.me/buyitru/{n}"}]]})
+        log("published editorial", n)
         return
     if not d.get("file_id"):
         options = {}
