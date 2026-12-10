@@ -2,6 +2,24 @@
  "updated": "2026-12-10",
  "items": [
   {
+   "post": 13573,
+   "brand": "Coccinelle",
+   "title": "сумка",
+   "price": 4500,
+   "old": null,
+   "disc": null,
+   "eur": 39,
+   "oldEur": null,
+   "c": "1",
+   "k": 94.29,
+   "cat": "сумки",
+   "men": false,
+   "sale": false,
+   "date": "2026-12-10",
+   "img": "img/13573.jpg",
+   "f": 2
+  },
+  {
    "post": 13572,
    "brand": "Balmain",
    "title": "новинка",
