@@ -379,8 +379,9 @@ async function enqueueForward(env, m, fo, chat, name) {
   const date = (fo.date || m.date) * 1000;
   const group = m.media_group_id || `${chat}_${m.message_id}`;
   const photo = m.photo ? m.photo[m.photo.length - 1].file_id : (m.document && /^image\//.test(m.document.mime_type || "") ? m.document.file_id : null);
+  const video = m.video?.file_id || (m.document && m.document.mime_type === "video/mp4" ? m.document.file_id : null);
   await kvPut(env, `fwdm:${group}:${String(m.message_id).padStart(10, "0")}`,
-    { src, srcMsg: fo.message_id || null, date, photo, text: m.caption || m.text || "", by: name, recipient: chat, ts: Date.now() }, { expirationTtl: 7 * 86400 });
+    { src, srcMsg: fo.message_id || null, date, photo, video, text: m.caption || m.text || "", by: name, recipient: chat, ts: Date.now() }, { expirationTtl: 7 * 86400 });
   // первый кусок альбома (или одиночный пост) — отвечаем и запускаем мгновенный черновик
   const first = !(await env.DB.get("fwdg:" + group));
   if (!first) return;
@@ -777,7 +778,7 @@ async function api(env, req, url) {
       const vals = await Promise.all(r.keys.map(k => kvGet(env, k.name)));
       for (let ix = 0; ix < r.keys.length; ix++) { const k = r.keys[ix]; const [, g] = k.name.split(":"); const v = vals[ix]; if (!v) continue;
         const G = groups[g] ||= { group: g, src: v.src, srcMsg: v.srcMsg, date: v.date, by: v.by, recipient: v.recipient, photos: [], text: "" };
-        if (v.photo) G.photos.push(v.photo); if (v.text && !G.text) G.text = v.text; if (v.srcMsg && !G.srcMsg) G.srcMsg = v.srcMsg; }
+        if (v.photo) G.photos.push(v.photo); if (v.video && !G.video) G.video = v.video; if (v.text && !G.text) G.text = v.text; if (v.srcMsg && !G.srcMsg) G.srcMsg = v.srcMsg; }
       cursor = r.list_complete ? null : r.cursor; } while (cursor);
     return j({ queue: Object.values(groups).sort((a, b) => a.date - b.date) });
   }
