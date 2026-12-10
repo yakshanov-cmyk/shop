@@ -2,6 +2,24 @@
  "updated": "2026-12-10",
  "items": [
   {
+   "post": 13574,
+   "brand": "Coccinelle",
+   "title": "новинка",
+   "price": 11300,
+   "old": null,
+   "disc": null,
+   "eur": 99,
+   "oldEur": null,
+   "c": "1",
+   "k": 94.29,
+   "cat": "одежда",
+   "men": false,
+   "sale": false,
+   "date": "2026-12-10",
+   "img": "img/13574.jpg",
+   "f": 2
+  },
+  {
    "post": 13573,
    "brand": "Coccinelle",
    "title": "сумка",
