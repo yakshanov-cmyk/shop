@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 import requests
 
-from instant import MSK, OWNER, api, tg
+from instant import EURO_CATALOG_BUTTON, MSK, OWNER, api, tg
 
 
 def official_rate(day):
@@ -38,12 +38,21 @@ def rate_text(day):
             trend = f"По сравнению со вчерашним днем официальный курс евро {direction} на {amount} ₽ ({percent} %)."
     weekdays = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
     shop = f"{round(official * 1.05, 2):.2f}".replace(".", ",")
-    base = f"{official:.4f}".replace(".", ",")
-    return (f"Доброе утро! ☀️ Сегодня {weekdays[day.weekday()]}, {day:%d.%m.%Y}.\n\n"
-            f"💶 <b>Курс евро на {day:%d.%m.%Y}</b>\n\n"
-            f"Для расчёта заказов ItalBridge: <b>1 € = {shop} ₽</b>.\n"
-            f"Официальный курс Банка России: {base} ₽. Курс магазина включает надбавку 5 %.\n\n"
-            f"{trend}")
+    mood = (
+        "Начинаем неделю с курса евро.",
+        "Начинаем день с курса евро.",
+        "Уже середина недели!",
+        "Смотрим, что сегодня с евро.",
+        "До выходных рукой подать!",
+        "Хороших выходных!",
+        "Хорошего воскресенья!",
+    )
+    icon = "📈" if "вырос" in trend else "📉" if "снизился" in trend else "➖"
+    return (f"Доброе утро! ☕️ Сегодня {weekdays[day.weekday()]}, {day:%d.%m.%Y}. "
+            f"{mood[day.weekday()]}\n\n"
+            f"💶 <b>Курс для заказов ItalBridge: 1 € = {shop} ₽</b>\n\n"
+            f"{icon} {trend}\n\n"
+            "Удачных находок! 🛍️")
 
 
 def send():
@@ -56,17 +65,16 @@ def send():
         draft = {"key": key, "html": rate_text(day), "srcDate": int(dt.datetime.now().timestamp() * 1000)}
     if api(f"/api/dec?key={key}"):
         return
-    if draft.get("format_version") != 2:
-        if draft.get("msg"):
-            draft["html"] = rate_text(day)
-        draft["format_version"] = 2
+    if draft.get("format_version") != 3:
+        draft["html"] = rate_text(day)
+        draft["format_version"] = 3
         for field in ("msg", "manager_msg"):
             draft.pop(field + "_ready", None)
         if not api("/api/idraft", draft).get("ok"):
             raise RuntimeError("Could not save revised draft")
     lana = api("/api/state").get("lana")
     buttons = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
-                                    {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+                                    {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}], [EURO_CATALOG_BUTTON]]}
     for chat, field in ((OWNER, "msg"), (lana, "manager_msg")):
         if not chat:
             raise RuntimeError("Missing moderator chat")
