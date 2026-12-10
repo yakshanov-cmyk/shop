@@ -5,7 +5,7 @@
   python3 bot/instant.py publish PAYLOAD='{"key": "fwd:..."}' — ✅ на мгновенном черновике → пост в канал + каталог + навигатор
 
 Текстовые черновики (idraft без file_id, напр. пост про курс из italbridge-outbox)
-публикуются обычным сообщением — без карточки, каталога и навигатора.
+публикуются обычным сообщением. Пост о курсе включает кнопку каталога.
 
 Нужны переменные: BOT_TOKEN (секрет репозитория), GITHUB_TOKEN (для ИИ GitHub Models, права models: read).
 Репозиторий публичный — в лог ничего лишнего не печатаем (ни текстов, ни источников).
@@ -28,6 +28,7 @@ TMP = "/tmp/ib"
 os.makedirs(TMP, exist_ok=True)
 CATS = ["сумки", "обувь", "одежда", "аксессуары", "косметика"]
 MSK = dt.timezone(dt.timedelta(hours=3))
+EURO_CATALOG_BUTTON = {"text": "🛍 Каталог с фильтрами", "url": "https://t.me/ItalBridgeBot/shop"}
 
 
 def log(*a):
@@ -333,8 +334,14 @@ def do_publish(key):
         tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"], reply_markup={"inline_keyboard": [[{"text": "⌛ Устарел — не опубликован", "callback_data": "noop"}]]})
         return
     if not d.get("file_id"):
-        # текстовый черновик (пост про курс) — публикуем обычным сообщением, без каталога и навигатора
-        res = tg("sendMessage", chat_id=CHANNEL, text=d["html"], parse_mode="HTML", disable_web_page_preview=True)
+        options = {}
+        html = d["html"]
+        if re.fullmatch(r"eur-\d{4}-\d{2}-\d{2}", key):
+            options["reply_markup"] = {"inline_keyboard": [[EURO_CATALOG_BUTTON]]}
+            # Guard old pending drafts as well as future formatted ones.
+            html = html.replace(" Курс магазина включает надбавку 5 %.", "")
+        res = tg("sendMessage", chat_id=CHANNEL, text=html, parse_mode="HTML",
+                 disable_web_page_preview=True, **options)
         n = res["message_id"]
         api("/api/published", {"key": key, "post": n})
         tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"], reply_markup={"inline_keyboard": [[{"text": f"✅ Опубликовано №{n}", "url": f"https://t.me/buyitru/{n}"}]]})
