@@ -1,6 +1,24 @@
 {
- "updated": "2026-12-05",
+ "updated": "2026-12-10",
  "items": [
+  {
+   "post": 13566,
+   "brand": "Fendi",
+   "title": "новинка",
+   "price": 21500,
+   "old": 66800,
+   "disc": 68,
+   "eur": 190,
+   "oldEur": 590,
+   "c": "1",
+   "k": 94.29,
+   "cat": "одежда",
+   "men": true,
+   "sale": true,
+   "date": "2026-12-10",
+   "img": "img/13566.jpg",
+   "f": 2
+  },
   {
    "post": 13565,
    "brand": "Gucci",
