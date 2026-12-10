@@ -31,6 +31,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VK_TOKEN: ${{ secrets.VK_TOKEN }}
+          VK_WALL_TOKEN: ${{ secrets.VK_WALL_TOKEN }}
           PAYLOAD: ${{ toJson(github.event.client_payload) }}
         run: |
           git config user.name "ItalBridge bot"
