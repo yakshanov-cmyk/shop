@@ -133,7 +133,7 @@ PROMPT = """Ты помогаешь магазину ItalBridge (оригина�
 Текст поста поставщика (часто на украинском) и фото товара — ниже. Ответь ТОЛЬКО JSON:
 {"brand": "официальное написание бренда латиницей, напр. Harmont & Blaine",
  "brand_tag": "бренд латиницей без пробелов и знаков, CamelCase, напр. HarmontBlaine",
- "title": "что за вещь по-русски, со строчной, 1–5 слов: тип вещи + заметная деталь (цвет, материал), напр. «мужская куртка с капюшоном». Только то, что видно на фото или есть в тексте; модели и состав НЕ выдумывай",
+ "title": "что за вещь по-русски, со строчной, 1–5 слов: тип вещи + заметная деталь (цвет, материал), напр. «мужская куртка с капюшоном». Только то, что видно на фото или есть в тексте; модели и состав НЕ выдумывай. Если тип товара неясен, верни пустую строку; не пиши «новинка»",
  "category": "одна из: сумки | обувь | одежда | аксессуары | косметика",
  "weight": "1 — одежда/сумки/косметика, 2 — верхняя одежда/обувь, 05 — украшения/аксессуары/очки/часы/ремни",
  "sized": true если у такой вещи бывает размер (одежда, верхняя одежда, обувь, ремни, кольца, перчатки), иначе false,
@@ -171,14 +171,41 @@ def fallback(text):
     cat = "сумки" if re.search(r"сумк|bag|рюкзак|клатч", t) else "обувь" if re.search(r"взутт|обув|кросівк|кроссовк|туфл|черевик|ботин|сапог|чоботи|лофер", t) \
         else "аксессуары" if re.search(r"ремін|ремень|окуляр|очки|гаманець|кошел|шарф|хуст|прикрас|годинник|час", t) \
         else "косметика" if re.search(r"космет|парфум|парфюм|крем|адвент", t) else "одежда"
-    return {"brand": brand, "brand_tag": tag, "title": {"сумки": "сумка", "обувь": "обувь", "аксессуары": "аксессуар", "косметика": "косметика"}.get(cat, "новинка"), "category": cat, "weight": "2" if cat == "обувь" else "05" if cat == "аксессуары" else "1",
+    # Use a concrete title only when the supplier explicitly names a recognizable item.
+    title_rules = (
+        (r"\b(?:пальто)\b", "пальто"),
+        (r"\b(?:пуховик\w*)\b", "пуховик"),
+        (r"\b(?:куртк\w*|курточк\w*)\b", "куртка"),
+        (r"\b(?:джемпер\w*|светер\w*|свитер\w*)\b", "джемпер"),
+        (r"\b(?:футболк\w*)\b", "футболка"),
+        (r"\b(?:брюк\w*|штан\w*)\b", "брюки"),
+        (r"\b(?:джинс\w*)\b", "джинсы"),
+        (r"\b(?:плать\w*|сукн\w*)\b", "платье"),
+        (r"\b(?:юбк\w*|спідниц\w*)\b", "юбка"),
+        (r"\b(?:сорочк\w*|рубашк\w*)\b", "рубашка"),
+        (r"\b(?:рюкзак\w*)\b", "рюкзак"),
+        (r"\b(?:клатч\w*)\b", "клатч"),
+        (r"\b(?:сумк\w*|bags?)\b", "сумка"),
+        (r"\b(?:кроссовк\w*|кросівк\w*)\b", "кроссовки"),
+        (r"\b(?:ботинк\w*|черевик\w*)\b", "ботинки"),
+        (r"\b(?:сапог\w*|чобот\w*)\b", "сапоги"),
+        (r"\b(?:туфл\w*)\b", "туфли"),
+        (r"\b(?:лофер\w*)\b", "лоферы"),
+        (r"\b(?:кошел[её]к\w*|кошель\w*|гаманець|гаманц\w*)\b", "кошелёк"),
+        (r"\b(?:ремень|ремн\w*|ремін\w*)\b", "ремень"),
+        (r"\b(?:очк[иов]+|окуляр\w*)\b", "очки"),
+        (r"\b(?:шарф\w*)\b", "шарф"),
+    )
+    titles = {name for pattern, name in title_rules if re.search(pattern, t)}
+    title = next(iter(titles)) if len(titles) == 1 else ""
+    return {"brand": brand, "brand_tag": tag, "title": title, "category": cat, "weight": "2" if cat == "обувь" else "05" if cat == "аксессуары" else "1",
             "sized": cat in ("одежда", "обувь"), "size": None, "colors": None, "men": False, "main_photo": 0, "skip": None, "_fallback": True}
 
 
 # ---------- черновик ----------
 def build_caption(a, price, old, disc):
     brand, title = a["brand"], a["title"]
-    lines = [f"<b>{esc(brand)}</b> — {esc(title)}", ""]
+    lines = [f"<b>{esc(brand)}</b>" + (f" — {esc(title)}" if title else ""), ""]
     lines.append(f"💶 <s>{rub(old)}</s> → <b>{rub(price)}</b> (−{disc} %)" if old else f"💶 <b>{rub(price)}</b>")
     lines.append("📦 Доставка до Москвы — от 1 500 ₽")
     if a.get("colors"):
@@ -200,8 +227,11 @@ def clean(a, text):
             a[k] = v
     a["brand"] = re.sub(r"[@<>]|https?://\S+", "", str(a["brand"])).strip()[:40] or fb["brand"]
     a["brand_tag"] = re.sub(r"[^A-Za-z0-9]", "", str(a.get("brand_tag") or a["brand"])) or fb["brand_tag"]
-    a["title"] = re.sub(r"[@<>#]|https?://\S+", "", str(a["title"])).strip().rstrip(".")[:60] or "новинка"
-    a["title"] = a["title"][0].lower() + a["title"][1:] if a["title"][:2].upper() != a["title"][:2] else a["title"]
+    title = re.sub(r"[@<>#]|https?://\S+", "", str(a.get("title") or "")).strip(" .–—-")[:60]
+    title = re.sub(r"^новинка\s*[:—–-]\s*", "", title, flags=re.I)
+    if not title or re.fullmatch(r"новинк[аи](?:\s+сезона)?|новый товар|товар|одежда|не определ[её]но|unknown|null|n/a", title, re.I):
+        title = fb["title"]
+    a["title"] = title[:1].lower() + title[1:] if title[:2].upper() != title[:2] else title
     if a["category"] not in CATS:
         a["category"] = fb["category"]
     a["weight"] = str(a.get("weight") or "1").replace("0.5", "05").replace("0,5", "05")
@@ -264,15 +294,15 @@ def make_draft(g, photo_loader=None):
     disc = round((1 - eur / old_eur) * 100) if old else None
     mi = a.get("main_photo") if isinstance(a.get("main_photo"), int) and 0 <= a["main_photo"] < len(photos) else 0
     order = [photos[mi]] + [p for i, p in enumerate(photos) if i != mi]
-    out = card(order[:3], a["brand"], a["title"][0].upper() + a["title"][1:], price, old, disc, a.get("colors"), f"{TMP}/card.jpg")
+    out = card(order[:3], a["brand"], a["title"][:1].upper() + a["title"][1:], price, old, disc, a.get("colors"), f"{TMP}/card.jpg", eur=eur)
     html = build_caption(a, price, old, disc)
     startapp = f"e{dnum(eur)}" + (f"_o{dnum(old_eur)}" if old else "") + f"_c{a['weight']}_k{dnum(round(k, 2))}_f2"
     calc = f"{eur:g} € × {str(round(k, 2)).replace('.', ',')} × 1,20 → {rub(price)}"
     priv = ["", "———", "🔒 Только для вас (в канал не попадёт):", src_line, f"Курс: {str(round(k, 2)).replace('.', ',')} · {calc}", f"Вес: {a['weight'].replace('05', '0,5')} кг"]
     if not disc or disc < 40:
         priv.append("⚠️ Скидка меньше 40 % — проверьте, что вещь выгоднее, чем в российских магазинах")
-    if a.get("_fallback"):
-        priv.append("⚠️ ИИ не ответил — тип вещи не определён, лучше отклонить и переслать позже")
+    if not a["title"]:
+        priv.append("⚠️ Не определено название товара. Проверьте фото и исходный пост перед согласованием.")
     caption = "⚡ ЧЕРНОВИК — после ✅ выйдет сразу\n\n" + html + "\n" + "\n".join(priv)
     kb = {"inline_keyboard": [[{"text": "💶 Цена и заказ (проверка)", "url": f"https://t.me/ItalBridgeBot/shop?startapp={startapp}"}],
                               [{"text": "✅ Опубликовать сразу", "callback_data": f"ipub:{key}"}, {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}

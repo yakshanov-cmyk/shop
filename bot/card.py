@@ -20,7 +20,7 @@ def fmt(n):
     return f"{n:,}".replace(",", " ") + " ₽"
 
 
-def card(photos, brand, title, price, old=None, disc=None, colors=None, out="c.jpg"):
+def card(photos, brand, title, price, old=None, disc=None, colors=None, out="c.jpg", *, eur=None):
     W, H = 1080, 1350
     im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
     d.rectangle([0, 0, W, 120], fill=G)
@@ -76,8 +76,12 @@ def card(photos, brand, title, price, old=None, disc=None, colors=None, out="c.j
     fs = f("Inter-Regular.otf", 27)
     d.text((W - 54, 1135), "Доставка до Москвы", font=fs, fill=(70, 70, 70), anchor="rs")
     d.text((W - 54, 1172), "от 1 500 ₽", font=fs, fill=(70, 70, 70), anchor="rs")
+    if eur is not None and eur > 0:
+        amount = f"{eur:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        d.text((54, 1247), f"Цена товара в Италии: {amount} €", font=f("Inter-Regular.otf", 25), fill=(70, 70, 70), anchor="ls")
     if colors:
-        d.text((54, 1245), colors, font=f("Inter-Regular.otf", 26), fill=(90, 90, 90), anchor="ls")
+        cy = 1275 if eur is not None and eur > 0 else 1245
+        d.text((54, cy), colors, font=f("Inter-Regular.otf", 23 if cy == 1275 else 26), fill=(90, 90, 90), anchor="ls")
     d.rectangle([0, 1285, W, H], fill=G)
     d.text((W // 2, 1318), "t.me/buyitru · заказ в один клик под постом", font=f("Inter-Medium.otf", 25), fill=BG, anchor="mm")
     im.save(out, quality=92)
