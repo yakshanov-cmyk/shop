@@ -16,6 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from card import card, thumb  # noqa: E402
+from gallery import draft_media, fetch_media, write_gallery  # noqa: E402
 
 BOT = os.environ.get("BOT_TOKEN", "")
 GH = os.environ.get("GITHUB_TOKEN", "")
@@ -66,6 +67,13 @@ def download(file_id, path):
     r.raise_for_status()
     open(path, "wb").write(r.content)
     return path
+
+
+def load_gallery_tg(file_id, limit):
+    fp = tg("getFile", file_id=file_id)["file_path"]
+    if re.fullmatch(r"[A-Za-z0-9._/-]+", fp) is None or any(part in ("", ".", "..") for part in fp.split("/")):
+        raise ValueError("invalid Telegram media path")
+    return fetch_media(f"https://api.telegram.org/file/bot{BOT}/{fp}", limit, cdn=False)
 
 
 def esc(s):
@@ -303,6 +311,9 @@ def make_draft(g, photo_loader=None):
         priv.append("⚠️ Скидка меньше 40 % — проверьте, что вещь выгоднее, чем в российских магазинах")
     if not a["title"]:
         priv.append("⚠️ Не определено название товара. Проверьте фото и исходный пост перед согласованием.")
+    gallery = draft_media(g)
+    if len(gallery) > 1:
+        priv.append(f"🖼 В галерее до {len(gallery)} материалов из исходного поста. Проверьте, что они относятся к одному товару.")
     caption = "⚡ ЧЕРНОВИК — после ✅ выйдет сразу\n\n" + html + "\n" + "\n".join(priv)
     kb = {"inline_keyboard": [[{"text": "💶 Цена и заказ (проверка)", "url": f"https://t.me/ItalBridgeBot/shop?startapp={startapp}"}],
                               [{"text": "✅ Опубликовать сразу", "callback_data": f"ipub:{key}"}, {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
@@ -312,7 +323,8 @@ def make_draft(g, photo_loader=None):
     item = {"brand": a["brand"], "title": a["title"], "price": price, "old": old, "disc": disc, "eur": eur, "oldEur": old_eur if old else None,
             "c": a["weight"], "k": round(k, 2), "cat": a["category"], "men": bool(a.get("men")), "sale": bool(old), "f": 2}
     api("/api/idraft", {"key": key, "html": html, "file_id": file_id, "startapp": startapp, "item": item, "srcDate": g["date"],
-                        "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000)})
+                        "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000),
+                         "gallery": gallery})
     if not photo_loader:
         api("/api/queue/done", {"group": group})
     log("draft sent")
@@ -402,7 +414,12 @@ def do_publish(key):
         cat = json.load(open(cpath, encoding="utf-8"))
         if not any(i.get("post") == n for i in cat["items"]):
             it = dict(d["item"]); it.update({"post": n, "date": dt.datetime.now(MSK).strftime("%Y-%m-%d"), "img": f"img/{n}.jpg"})
-            cat["items"].insert(0, {k: it.get(k) for k in ["post", "brand", "title", "price", "old", "disc", "eur", "oldEur", "c", "k", "cat", "men", "sale", "date", "img"] + (["f"] if it.get("f") else [])})
+            entry = {k: it.get(k) for k in ["post", "brand", "title", "price", "old", "disc", "eur", "oldEur", "c", "k", "cat", "men", "sale", "date", "img"] + (["f"] if it.get("f") else [])}
+            if d.get("gallery"):
+                media = write_gallery(ROOT, n, d["gallery"], load_gallery_tg, log)
+                if media:
+                    entry["media"] = media
+            cat["items"].insert(0, entry)
             cat["updated"] = dt.datetime.now(MSK).strftime("%Y-%m-%d")
             json.dump(cat, open(cpath, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         added = add_brand_to_nav(d.get("brand_tag") or re.sub(r"[^A-Za-z0-9]", "", d["item"]["brand"]))

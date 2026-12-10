@@ -76,6 +76,16 @@ button:disabled { opacity: .45; cursor: default; }
 .item .pr s { font-size: 12px; font-weight: 400; color: var(--hint); }
 .item .badge { font-size: 11px; font-weight: 700; color: #fff; background: #C8412B; border-radius: 6px; padding: 1px 6px; }
 .nores { text-align: center; color: var(--hint); padding: 28px 8px; font-size: 14px; }
+.mediaGallery[hidden] { display:none !important; }
+.mediaGallery { margin: 0 0 12px; }
+.mediaGallery img, .mediaGallery video { width:100%; max-height:430px; object-fit:contain; border-radius:12px; background:var(--bg); display:block; }
+.mediaGallery dialog { padding:8px; border:0; border-radius:12px; color:var(--text); background:var(--bg); }
+.mediaGallery dialog img { max-height:78dvh; width:auto; max-width:90vw; }
+.mediaGallery dialog::backdrop { background:#000b; }
+.mediaGallery button { font:inherit; }
+.mediaGallery .mediaFocus { display:block;background:none;padding:0;border:0;width:100%;cursor:zoom-in; }
+.mediaNavigation { display:flex; gap:8px; align-items:center; justify-content:space-between; margin:9px 0; }
+.mediaNavigation button, .mediaGallery dialog button { padding:8px 12px; border:1px solid var(--hint); color:var(--text); border-radius:8px;background:var(--bg); }
 .postlink[hidden] { display: none !important; }
 .postlink { display: inline-block; margin-top: 10px; font-size: 14px; color: var(--accent); text-decoration: none; }
 .tabs.three button { padding: 10px 2px; font-size: 13px; white-space: nowrap; flex: 1 1 auto; width: auto; }
@@ -147,6 +157,7 @@ button:disabled { opacity: .45; cursor: default; }
 
 <section class="card" id="product" hidden>
 <h2>🛍 Товар из канала</h2>
+<div id="productMedia" class="mediaGallery" hidden></div>
 <div id="pinfo"></div>
 <div id="post" class="note" aria-live="polite"></div>
 <div id="oldprice" class="note" hidden></div>
@@ -317,6 +328,70 @@ function productLabel(p) {
   return vk ? base : base + " https://t.me/" + CONFIG.CHANNEL + "/" + p.post;
 }
 function setItemLabel(p) { const v = productLabel(p); $("item").value = v; $("item").dataset.auto = v; }
+function renderGallery(info) {
+  const box = $("productMedia");
+  const post = String(info?.post || "");
+  const valid = Array.isArray(info?.media) && /^\d+$/.test(post) ? info.media.filter(m =>
+    m && (m.kind === "photo" || m.kind === "video") && typeof m.src === "string" &&
+    new RegExp("^img/g" + post + "_[1-6]\\." + (m.kind === "photo" ? "jpg" : "mp4") + "$").test(m.src)) : [];
+  const entries = valid.filter(m => m.kind === "photo").slice(0, 5).concat(valid.filter(m => m.kind === "video").slice(0, 1));
+  const signature = entries.map(m => m.src).join("|");
+  if (box.dataset.signature === signature) return entries.length > 0;
+  box.dataset.signature = signature;
+  box.replaceChildren();
+  box.hidden = !entries.length;
+  if (!entries.length) return false;
+  const stage = document.createElement("div");
+  const nav = document.createElement("div");
+  nav.className = "mediaNavigation";
+  const prev = document.createElement("button"), next = document.createElement("button"), status = document.createElement("span");
+  prev.type = next.type = "button"; prev.textContent = "←"; next.textContent = "→";
+  prev.setAttribute("aria-label", "Предыдущее фото или видео");
+  next.setAttribute("aria-label", "Следующее фото или видео");
+  status.setAttribute("aria-live", "polite");
+  nav.append(prev, status, next);
+  box.append(stage);
+  if (entries.length > 1) box.append(nav);
+  let selected = 0;
+  function show() {
+    stage.replaceChildren();
+    const m = entries[selected];
+    const label = m.kind === "photo" ? "Фото" : "Видео";
+    status.textContent = label + " " + (selected + 1) + " из " + entries.length;
+    prev.disabled = selected === 0;
+    next.disabled = selected === entries.length - 1;
+    if (m.kind === "video") {
+      const video = document.createElement("video");
+      video.src = m.src; video.controls = true; video.playsInline = true; video.preload = "none";
+      video.poster = info.img || "";
+      video.setAttribute("aria-label", "Видео товара");
+      video.addEventListener("error", () => { if (video.parentNode === stage) stage.textContent = "Видео не загрузилось."; });
+      stage.appendChild(video);
+      return;
+    }
+    const zoom = document.createElement("button"), img = document.createElement("img");
+    zoom.type = "button"; zoom.className = "mediaFocus";
+    zoom.setAttribute("aria-label", "Увеличить фото");
+    img.src = m.src; img.alt = [info.brand, info.title, "Фото " + (selected + 1)].filter(Boolean).join(" · ");
+    img.addEventListener("error", () => { if (zoom.parentNode === stage) stage.textContent = "Фото не загрузилось."; });
+    zoom.appendChild(img); stage.appendChild(zoom);
+    zoom.addEventListener("click", () => {
+      const dialog = document.createElement("dialog");
+      const large = document.createElement("img"), close = document.createElement("button");
+      large.src = m.src; large.alt = img.alt;
+      close.type = "button"; close.textContent = "Закрыть фото";
+      if (typeof dialog.showModal !== "function") { window.location.assign(m.src); return; }
+      dialog.append(large, close); box.appendChild(dialog);
+      dialog.addEventListener("close", () => dialog.remove(), {once:true});
+      close.addEventListener("click", () => dialog.close());
+      dialog.showModal();
+    });
+  }
+  prev.addEventListener("click", () => { if (selected > 0) { selected--; show(); } });
+  next.addEventListener("click", () => { if (selected < entries.length - 1) { selected++; show(); } });
+  show();
+  return true;
+}
 function renderProductPreview(p) {
   const hasPost = /^\d+$/.test(String(p.post || ""));
   const info = p.info || (hasPost ? ALL_ITEMS.find(x => String(x.post) === String(p.post) && !x.hidden) : null);
@@ -332,6 +407,7 @@ function renderProductPreview(p) {
   else link.removeAttribute("href");
   $("pinfo").innerHTML = "";
   $("post").textContent = "";
+  const hasGallery = renderGallery(info);
   if (!info) {
     if (hasPost) $("post").textContent = catalogSettled ? "Фото в каталоге пока недоступно. Его можно посмотреть в посте." : "Загружаем карточку товара…";
     return;
@@ -339,7 +415,7 @@ function renderProductPreview(p) {
   $("pinfo").innerHTML =
     '<div style="font-weight:700">' + esc(info.brand) + '</div><div style="color:var(--hint);font-size:14px">' + esc(cap(info.title)) + '</div>' +
     '<div style="font-size:20px;font-weight:700;margin-top:4px">' + rub(info.price) + '</div>';
-  if (info.img) {
+  if (info.img && !hasGallery) {
     const img = document.createElement("img");
     img.alt = info.brand + " — " + info.title;
     img.style.cssText = "width:100%;border-radius:10px;display:block;margin-bottom:10px";
