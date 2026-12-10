@@ -359,8 +359,15 @@ $("postlink").addEventListener("click", event => {
   if (nativeClient && typeof tg.openTelegramLink === "function") {
     try {
       tg.openTelegramLink(link.href);
-      event.preventDefault();
-    } catch (e) { /* Fall back to the regular Telegram link. */ }
+    } catch (e) {
+      return; // Let the browser follow the ordinary Telegram link.
+    }
+    event.preventDefault();
+    // Telegram no longer dismisses Mini Apps during openTelegramLink().
+    // Dismiss only this view, after handing the exact post URL to Telegram.
+    if (typeof tg.close === "function") {
+      try { tg.close(); } catch (e) { /* The requested route is already handed off. */ }
+    }
   }
 });
 $("copyPost").addEventListener("click", async () => {
