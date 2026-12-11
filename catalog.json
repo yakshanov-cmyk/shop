@@ -2,6 +2,34 @@
  "updated": "2026-12-11",
  "items": [
   {
+   "post": 13578,
+   "brand": "Gucci",
+   "title": "",
+   "price": 18200,
+   "old": null,
+   "disc": null,
+   "eur": 160,
+   "oldEur": null,
+   "c": "1",
+   "k": 94.56,
+   "cat": "одежда",
+   "men": false,
+   "sale": false,
+   "date": "2026-12-11",
+   "img": "img/13578.jpg",
+   "f": 2,
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13578_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13578_2.jpg"
+    }
+   ]
+  },
+  {
    "post": 13576,
    "brand": "Gucci",
    "title": "",
