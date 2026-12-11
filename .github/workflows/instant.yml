@@ -88,7 +88,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 bot/collect_suppliers.py
   euro:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
+    # The evening run is for supplier collection only.
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 6 * * *') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
