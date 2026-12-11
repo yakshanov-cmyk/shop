@@ -6,7 +6,8 @@ on:
   repository_dispatch:
     types: [draft, publish]
   schedule:
-    # Regular runs at 09:00 and 19:00 Moscow time (UTC+3).
+    # Moscow (UTC+3): 08:00 good-morning draft; 09:00 and 19:00 supplier drafts.
+    - cron: '0 5 * * *'
     - cron: '0 6 * * *'
     - cron: '0 16 * * *'
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
   sweep:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
+    if: (github.event_name == 'schedule' && (github.event.schedule == '0 6 * * *' || github.event.schedule == '0 16 * * *')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -88,8 +89,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 bot/collect_suppliers.py
   euro:
-    # The evening run is for supplier collection only.
-    if: (github.event_name == 'schedule' && github.event.schedule == '0 6 * * *') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
+    # The morning greeting and exchange rate are not part of supplier collection.
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
