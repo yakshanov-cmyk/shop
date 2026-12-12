@@ -392,6 +392,8 @@ def make_draft(g, photo_loader=None):
         a["men"] = True
     if not a.get("skip") and re.search(r"(в|у)\s+(наявност\w*|наличии)\s+(в|у)\s+(україн|украин|білорус|беларус|белорус|рб\b|мінськ|минск)|вже\s+(в|у)\s+україн|уже\s+в\s+(украин|беларус|белорус)", text, re.I):
         a["skip"] = "вещь уже в Украине или Беларуси"
+    if re.search(r"продан|розпрод|распрод|sold", str(a.get("skip") or ""), re.I):
+        a["skip"] = None  # Only explicit supplier text controls sold status.
     if a.get("skip") or not eur:
         reason = a.get("skip") or "нет цены в евро"
         if photo_loader:
