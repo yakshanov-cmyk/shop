@@ -405,19 +405,41 @@ function stockHtml(info, details = true) {
   return (text ? '<div style="color:var(--text);font-weight:650;font-size:14px">' + esc(text) + '</div>' : "") + size;
 }
 function soldSelection(info, raw) {
-  const s = info?.stock, val = String(raw || "").toLowerCase().replace(/ё/g,"е");
+  const s = info?.stock;
   if (s?.state === "sold") return "Этот товар продан.";
   if (s?.state !== "partial" || !Array.isArray(s.sold)) return "";
-  const parts = val.match(/[a-z0-9]+(?:[.,][0-9]+)?|[а-я]+/g) || [];
-  const colorRoots = {"черный":"черн","белый":"бел","синий":"син","серый":"сер","зеленый":"зелен","красный":"красн","бежевый":"беж","коричневый":"коричнев","розовый":"розов"};
-  const found = s.sold.some(label => {
-    const name=String(label).toLowerCase().replace(/ё/g,"е"), seg=name.match(/(?:^|,\s*)размер\s+([a-z0-9.,]+(?:\s+size)?)/);
-    const color=(seg ? name.slice(0,seg.index) : name).trim();
-    const root=colorRoots[color] || color;
-    const size = seg && seg[1];
-    return (!root || parts.some(p=>p.startsWith(root))) && (!size || parts.includes(size) || (size==="one size" && val.includes(size)));
-  });
-  return found ? "Этот размер или цвет продан. Выбери другой вариант." : "";
+  const normalize = value => String(value || "").toLowerCase().replace(/ё/g,"е");
+  const val = normalize(raw);
+  const words = val.match(/[a-z0-9]+(?:[.,][0-9]+)?|[а-яіїє]+/g) || [];
+  const colorRoots = [
+    ["черный", /^(черн|чорн|black)/], ["белый", /^(бел|біл|white)/],
+    ["синий", /^(син|blue|navy)/], ["серый", /^(сер|сір|gray|grey)/],
+    ["зеленый", /^(зелен|green)/], ["красный", /^(красн|червон|red)/],
+    ["бежевый", /^(беж|beige)/], ["коричневый", /^(коричнев|brown)/], ["розовый", /^(розов|рожев|pink)/],
+  ];
+  const colorOf = word => colorRoots.find(([, pattern]) => pattern.test(word))?.[0] || "";
+  const sizes = new Set(words.map(word => word.replace(/[хсмл]/g, c => ({х:"x",с:"s",м:"m",л:"l"}[c])).replace(",","."))
+    .filter(word => /^(?:[2-9]?x{0,4}[sl]|m|[2-9]\d(?:\.5)?)$/.test(word)));
+  if (/\bone\s+size\b/.test(val)) sizes.add("one size");
+  const colors = new Set(words.map(colorOf).filter(Boolean));
+  let needsSize = false, needsColor = false;
+  for (const label of s.sold) {
+    const name = normalize(label), seg = name.match(/(?:^|,\s*)размер\s+([a-z0-9.,]+(?:\s+size)?)/);
+    const color = (seg ? name.slice(0,seg.index) : name).trim();
+    const knownColor = colorOf(color);
+    const size = seg && seg[1].replace(",",".");
+    if (knownColor && colors.size && !colors.has(knownColor)) continue;
+    if (size && sizes.size && !sizes.has(size)) continue;
+    if (!knownColor && !size) continue;
+    const missingColor = Boolean(knownColor && !colors.has(knownColor));
+    const missingSize = Boolean(size && !sizes.has(size));
+    if (!missingColor && !missingSize) return "Этот размер или цвет продан. Выбери другой вариант.";
+    needsColor ||= missingColor;
+    needsSize ||= missingSize;
+  }
+  return needsColor || needsSize
+    ? "Уточни " + (needsColor && needsSize ? "цвет и размер" : needsColor ? "цвет" : "размер") + ", чтобы не заказать проданный вариант."
+    : "";
 }
 function renderProductPreview(p) {
   const hasPost = /^\d+$/.test(String(p.post || ""));
