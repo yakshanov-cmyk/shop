@@ -5,10 +5,10 @@ on:
     paths: ['.github/workflows/instant.yml']
     branches: [main]
   repository_dispatch:
-    types: [draft, publish]
+    types: [draft, publish, euro_clock]
   schedule:
-    # Moscow (UTC+3): 08:00 good-morning draft; 09:00 and 19:00 supplier drafts.
-    - cron: '0 5 * * *'
+    # Moscow (UTC+3): 08:12 good-morning backup; 09:00 and 19:00 supplier drafts.
+    - cron: '12 5 * * *'
     - cron: '0 6 * * *'
     - cron: '0 16 * * *'
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   run:
-    if: github.event_name == 'repository_dispatch'
+    if: github.event_name == 'repository_dispatch' && (github.event.action == 'draft' || github.event.action == 'publish')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -90,8 +90,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 bot/collect_suppliers.py
   euro:
+    concurrency:
+      group: italbridge-euro-draft
+      cancel-in-progress: false
     # The morning greeting and exchange rate are not part of supplier collection.
-    if: (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
+    if: (github.event_name == 'schedule' && github.event.schedule == '12 5 * * *') || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -102,4 +105,14 @@ jobs:
       - name: Send or refresh the morning euro draft
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: python3 bot/euro_draft.py
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            schedule|repository_dispatch)
+              now=$(date -u +%H%M)
+              if (( 10#$now < 458 || 10#$now > 545 )); then
+                echo "Skipped stale euro draft slot"
+                exit 0
+              fi
+              ;;
+          esac
+          python3 bot/euro_draft.py
