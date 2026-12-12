@@ -395,9 +395,34 @@ function renderGallery(info) {
   show();
   return true;
 }
+function stockHtml(info, details = true) {
+  const s = info?.stock;
+  if (!s) return "";
+  const text = s.state === "sold" ? "❌ Продано" :
+    s.state === "partial" && Array.isArray(s.sold) && s.sold.length ? "❌ Продано: " + s.sold.join("; ") : "";
+  const size = details && s.state !== "sold" && Array.isArray(s.sizes) && s.sizes.length
+    ? '<div style="font-size:14px">Размеры: ' + esc(s.sizes.join("; ")) + '</div>' : "";
+  return (text ? '<div style="color:var(--text);font-weight:650;font-size:14px">' + esc(text) + '</div>' : "") + size;
+}
+function soldSelection(info, raw) {
+  const s = info?.stock, val = String(raw || "").toLowerCase().replace(/ё/g,"е");
+  if (s?.state === "sold") return "Этот товар продан.";
+  if (s?.state !== "partial" || !Array.isArray(s.sold)) return "";
+  const parts = val.match(/[a-z0-9]+(?:[.,][0-9]+)?|[а-я]+/g) || [];
+  const colorRoots = {"черный":"черн","белый":"бел","синий":"син","серый":"сер","зеленый":"зелен","красный":"красн","бежевый":"беж","коричневый":"коричнев","розовый":"розов"};
+  const found = s.sold.some(label => {
+    const name=String(label).toLowerCase().replace(/ё/g,"е"), seg=name.match(/(?:^|,\s*)размер\s+([a-z0-9.,]+(?:\s+size)?)/);
+    const color=(seg ? name.slice(0,seg.index) : name).trim();
+    const root=colorRoots[color] || color;
+    const size = seg && seg[1];
+    return (!root || parts.some(p=>p.startsWith(root))) && (!size || parts.includes(size) || (size==="one size" && val.includes(size)));
+  });
+  return found ? "Этот размер или цвет продан. Выбери другой вариант." : "";
+}
 function renderProductPreview(p) {
   const hasPost = /^\d+$/.test(String(p.post || ""));
   const info = p.info || (hasPost ? ALL_ITEMS.find(x => String(x.post) === String(p.post) && !x.hidden) : null);
+  $("send").disabled = info?.stock?.state === "sold";
   const link = $("postlink");
   $("product").hidden = !hasPost && !info;
   link.hidden = !hasPost;
@@ -417,7 +442,7 @@ function renderProductPreview(p) {
   }
   $("pinfo").innerHTML =
     '<div style="font-weight:700">' + esc(info.brand) + '</div><div style="color:var(--hint);font-size:14px">' + esc(cap(info.title)) + '</div>' +
-    '<div style="font-size:20px;font-weight:700;margin-top:4px">' + rub(info.price) + '</div>';
+    '<div style="font-size:20px;font-weight:700;margin-top:4px">' + rub(info.price) + '</div>' + stockHtml(info);
   if (info.img && !hasGallery) {
     const img = document.createElement("img");
     img.alt = info.brand + " — " + info.title;
@@ -557,7 +582,7 @@ function render() {
     b.innerHTML = '<img loading="lazy" src="' + esc(i.img) + '" alt="' + esc(i.brand + " — " + i.title) + '">' +
       '<div class="ib"><span class="br">' + esc(i.brand) + '</span><span class="tt">' + esc(cap(i.title)) + '</span>' +
       '<span class="pr">' + rub(i.price) + (i.old ? '<s>' + rub(i.old) + '</s>' : '') +
-      (i.disc ? '<span class="badge">−' + i.disc + '%</span>' : '') + '</span></div>';
+      (i.disc ? '<span class="badge">−' + i.disc + '%</span>' : '') + '</span>' + stockHtml(i, false) + '</div>';
     b.addEventListener("click", () => {
       showProduct({ post: String(i.post), eur: i.eur, old: i.oldEur || undefined,
         cat: i.c === "05" ? "0.5" : i.c, kurs: okKurs(i.k) || undefined, f: i.f === 2 ? 2 : 1, info: i });
@@ -690,6 +715,9 @@ function copyText(t) {
   try { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).catch(fallback); else fallback(); } catch (e) { fallback(); }
 }
 $("send").addEventListener("click", () => {
+const checked = product?.info || ALL_ITEMS.find(x => String(x.post) === String(product?.post));
+const stockError = soldSelection(checked, $("size").value);
+if (stockError) { $("post").textContent = stockError; return; }
 if (product && product.post && $("item").value === $("item").dataset.auto) setItemLabel(product); // каталог мог догрузиться позже
 const item = $("item").value.trim(), city = $("city").value.trim(), name = $("name").value.trim();
 if (!item || !city || !name) { $("err").style.display = "block"; return; }
