@@ -884,6 +884,16 @@ export default {
     return new Response("ItalBridge bot is running");
   },
   async scheduled(ev, env) {
+    // 04:58 UTC starts the private 08:00 Moscow euro draft.
+    if (ev.cron === "58 4 * * *") {
+      const lag = Date.now() - ev.scheduledTime;
+      if (!Number.isFinite(lag) || lag < -60000 || lag > 15 * 60000) {
+        console.log("Skipping stale euro clock");
+        return;
+      }
+      if (!(await ghDispatch(env, "euro_clock", {}))) throw new Error("Euro draft dispatch failed");
+      return;
+    }
     await getKurs(env, true);
     // 07:00 UTC = 10:00 МСК — сводка; остальные запуски — только напоминания о просрочках
     const morning = new Date(ev.scheduledTime).getUTCHours() === 7;
