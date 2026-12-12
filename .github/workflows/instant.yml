@@ -5,12 +5,10 @@ on:
     paths: ['.github/workflows/instant.yml']
     branches: [main]
   repository_dispatch:
-    types: [draft, publish, euro_clock]
+    types: [draft, publish, euro_clock, supplier_clock]
   schedule:
-    # Moscow (UTC+3): 08:12 good-morning backup; 09:00 and 19:00 supplier drafts.
+    # Moscow (UTC+3): 08:12 good-morning backup. Supplier slots start in Cloudflare.
     - cron: '12 5 * * *'
-    - cron: '0 6 * * *'
-    - cron: '0 16 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -34,21 +32,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VK_TOKEN: ${{ secrets.VK_TOKEN }}
           PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          SUPPLIER_SLOT_AT: ${{ github.event.action == 'draft' && github.event.client_payload.supplier_slot || '' }}
         run: |
           git config user.name "ItalBridge bot"
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
   sweep:
-    if: (github.event_name == 'schedule' && (github.event.schedule == '0 6 * * *' || github.event.schedule == '0 16 * * *')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
+    if: (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      SUPPLIER_SLOT_AT: ${{ github.event.action == 'supplier_clock' && (github.event.client_payload.slot_at || 'invalid') || '' }}
     steps:
       - name: Retry pending drafts from the Cloudflare queue
         uses: actions/github-script@v7
         with:
           script: |
+            const rawSlot = process.env.SUPPLIER_SLOT_AT;
+            const slot = Number(rawSlot || 0);
+            if (rawSlot && (!Number.isFinite(slot) || Date.now() < slot || Date.now() >= slot + 300000)) return;
             if (!process.env.BOT_TOKEN) throw new Error('BOT_TOKEN is missing');
             const response = await fetch('https://italbridge.italbridge-1cd0ad.workers.dev/api/queue', {
               headers: {
@@ -72,7 +75,7 @@ jobs:
                 await github.rest.repos.createDispatchEvent({
                   ...context.repo,
                   event_type: 'draft',
-                  client_payload: { group },
+                  client_payload: slot ? { group, supplier_slot: slot } : { group },
                 });
               } catch {
                 failed++;
