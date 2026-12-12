@@ -1,5 +1,7 @@
 """Collect recent supplier posts from public Telegram channel previews."""
 import datetime as dt
+import json
+from concurrent.futures import ThreadPoolExecutor
 import re
 import time
 from pathlib import Path
@@ -7,9 +9,10 @@ from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
-from instant import OWNER, TMP, api, make_draft, supplier_slot_open, tg
+from instant import OWNER, ROOT, TMP, api, git, make_draft, push_with_retry, supplier_slot_open, tg
 from gallery import allowed_cdn
 from editorial import editorial_type
+from stock import caption_text, inspect as inspect_stock, read_source
 
 CHANNELS = ("italianshops", "italianshopsman")
 
@@ -47,13 +50,13 @@ def posts(channel, cutoff):
                         raise RuntimeError("Unexpected Telegram image host")
             video = next(((node.get("src") or node.get("data-src")) for node in message.select("video[src], video[data-src], video source[src]")
                           if allowed_cdn(node.get("src") or node.get("data-src") or "")), None)
-            caption_text = caption.get_text(" ", strip=True) if caption else ""
-            if (caption_text and images) or video or editorial_type(caption_text, False, False, False):
+            record_text = caption_text(caption)
+            if (record_text and images) or video or editorial_type(record_text, False, False, False):
                 media = [{"kind": "photo", "url": url} for url in images[:5]]
                 if video:
                     media.append({"kind": "video", "url": video})
                 yield {"src": channel, "srcMsg": int(number), "date": int(date * 1000),
-                       "text": caption_text, "group": f"{channel}-{number}", "media": media}, images
+                       "text": record_text, "group": f"{channel}-{number}", "media": media}, images
         if not ids or (before and min(ids) >= before):
             raise RuntimeError(f"Pagination stopped advancing for {channel}")
         if reached_cutoff or not soup.select_one(".tme_messages_more[data-before]"):
@@ -129,5 +132,51 @@ def collect():
         raise RuntimeError("Supplier collection or reviewer delivery incomplete")
 
 
+def review_catalog():
+    if not supplier_slot_open():
+        print("Skipped catalog review outside supplier window", flush=True)
+        return
+    git("pull", "-q", "--rebase", "origin", "main")
+    path = Path(ROOT) / "catalog.json"
+    with path.open(encoding="utf-8") as file:
+        catalog = json.load(file)
+    linked = [x for x in catalog["items"] if x.get("source") and x.get("stock", {}).get("state") != "sold"]
+    # Rotate through older linked cards as the catalog grows, while checking the newest first.
+    recent = linked[:12]
+    older = linked[12:]
+    if older:
+        start = (int(time.time() // 43200) * 24) % len(older)
+        recent += (older[start:] + older[:start])[:24]
+
+    def inspect_item(item):
+        try:
+            text = read_source(item["source"])
+        except requests.RequestException:
+            return None
+        if not text:
+            return None
+        stock = inspect_stock(text)
+        if stock["state"] == "review":
+            return None
+        if item.get("stock", {}).get("state") == "partial" and stock["state"] == "unknown":
+            return None
+        return stock
+
+    changed = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for item, stock in zip(recent, pool.map(inspect_item, recent)):
+            if stock is not None and stock != item.get("stock"):
+                item["stock"] = stock
+                changed += 1
+    if changed:
+        with path.open("w", encoding="utf-8") as file:
+            json.dump(catalog, file, ensure_ascii=False, indent=1)
+        push_with_retry("Каталог: сверка размеров и наличия")
+    print(f"Supplier catalog stock review: {len(recent)} checked, {changed} updated", flush=True)
+
+
 if __name__ == "__main__":
-    collect()
+    try:
+        collect()
+    finally:
+        review_catalog()
