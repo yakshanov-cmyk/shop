@@ -7,8 +7,11 @@ on:
   repository_dispatch:
     types: [draft, publish, euro_clock, supplier_clock]
   schedule:
-    # Moscow (UTC+3): 08:12 good-morning backup. Supplier slots start in Cloudflare.
+    # Moscow: greeting primary/backup; suppliers may only deliver in their windows.
+    - cron: '58 4 * * *'
     - cron: '12 5 * * *'
+    - cron: '0 6 * * *'
+    - cron: '0 16 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -38,13 +41,25 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
   sweep:
-    if: (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
+    if: (github.event_name == 'schedule' && (github.event.schedule == '0 6 * * *' || github.event.schedule == '0 16 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       SUPPLIER_SLOT_AT: ${{ github.event.action == 'supplier_clock' && (github.event.client_payload.slot_at || 'invalid') || '' }}
     steps:
+      - name: Check delivery window for the scheduled backup
+        if: github.event_name == 'schedule'
+        env:
+          BACKUP_CRON: ${{ github.event.schedule }}
+        run: |
+          case "$BACKUP_CRON" in
+            "0 6 * * *") hour=06 ;;
+            "0 16 * * *") hour=16 ;;
+            *) echo "Unexpected supplier backup schedule"; exit 1 ;;
+          esac
+          slot=$(date -u -d "$(date -u +%F)T${hour}:00:00Z" +%s)
+          echo "SUPPLIER_SLOT_AT=${slot}000" >> "$GITHUB_ENV"
       - name: Retry pending drafts from the Cloudflare queue
         uses: actions/github-script@v7
         with:
@@ -97,7 +112,7 @@ jobs:
       group: italbridge-euro-draft
       cancel-in-progress: false
     # The morning greeting and exchange rate are not part of supplier collection.
-    if: (github.event_name == 'schedule' && github.event.schedule == '12 5 * * *') || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
+    if: (github.event_name == 'schedule' && (github.event.schedule == '12 5 * * *' || github.event.schedule == '58 4 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
