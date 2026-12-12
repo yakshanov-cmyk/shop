@@ -160,7 +160,7 @@ def inspect(text):
         state = "review"
     else:
         state = "unknown"
-    return {"state": state, "sizes": sizes, "sold": sold}
+    return {"state": state, "sizes": sizes, "sold": sold, "colors": declared_colors(text)}
 
 
 def declared_colors(text):
@@ -179,12 +179,14 @@ def sold_label(stock):
 
 
 def with_stock(html, stock):
-    lines = [line for line in html.splitlines() if not line.startswith(("📏 ", "❌ Продано"))]
+    lines = [line for line in html.splitlines() if not line.startswith(("📏 ", "🎨 ", "❌ Продано"))]
     after = next((i+1 for i, line in enumerate(lines) if line.startswith("📦 ")), len(lines))
     if stock.get("sizes") and stock.get("state") not in {"review", "sold"}:
         lines.insert(after, "📏 Размеры: " + escape("; ".join(stock["sizes"])))
     elif any(line.startswith("📏 ") for line in html.splitlines()):
         lines.insert(after, "📏 Размеры: уточняйте у менеджера")
+    if stock.get("colors") and stock.get("state") != "sold":
+        lines.insert(after, "🎨 Цвета: " + escape(stock["colors"]))
     if stock.get("state") == "partial":
         lines.insert(after, escape(sold_label(stock)))
     return "\n".join(lines)
