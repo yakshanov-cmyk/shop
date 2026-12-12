@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from card import card, thumb  # noqa: E402
 from gallery import IMAGE_LIMIT, VIDEO_LIMIT, draft_media, fetch_media, write_gallery  # noqa: E402
 from editorial import editorial_type, editorial_caption  # noqa: E402
+from stock import declared_colors, inspect as inspect_stock, read_source, source_key, with_stock
 
 BOT = os.environ.get("BOT_TOKEN", "")
 GH = os.environ.get("GITHUB_TOKEN", "")
@@ -176,16 +177,37 @@ def ai(text, photos):
         im = Image.open(p).convert("RGB"); im.thumbnail((512, 512))
         b = io.BytesIO(); im.save(b, "JPEG", quality=80)
         content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode(), "detail": "low"}})
-    try:
-        r = requests.post("https://models.github.ai/inference/chat/completions", timeout=90,
+    for attempt in range(2):
+        try:
+            r = requests.post("https://models.github.ai/inference/chat/completions", timeout=22,
                           headers={"Authorization": "Bearer " + GH, "Content-Type": "application/json", "Accept": "application/vnd.github+json"},
                           json={"model": "openai/gpt-4o-mini", "temperature": 0.2, "response_format": {"type": "json_object"},
                                 "messages": [{"role": "user", "content": content}]})
-        if r.status_code != 200:
-            log("ai status", r.status_code); return None
-        return json.loads(r.json()["choices"][0]["message"]["content"])
-    except Exception as e:
-        log("ai error", type(e).__name__); return None
+            if r.status_code != 200:
+                log("ai status", r.status_code)
+                if r.status_code not in (429, 500, 502, 503, 504):
+                    return None
+                continue
+            try:
+                payload = r.json()
+            except ValueError:
+                log("ai response envelope is not JSON")
+                continue
+            raw = payload["choices"][0]["message"]["content"]
+            if not isinstance(raw, str):
+                log("ai message is empty")
+                continue
+            raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I)
+            try:
+                result = json.loads(raw)
+            except ValueError:
+                log("ai draft content is not JSON")
+                continue
+            if isinstance(result, dict):
+                return result
+        except (requests.RequestException, KeyError, IndexError, TypeError) as error:
+            log("ai error", type(error).__name__)
+    return None
 
 
 def fallback(text):
@@ -343,6 +365,13 @@ def make_draft(g, photo_loader=None):
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
     eur, old_eur = parse_prices(text)
+    stock = inspect_stock(text)
+    supplier = source_key(g.get("src"), g.get("srcMsg"))
+    if stock["state"] == "sold":
+        if not photo_loader:
+            tg("sendMessage", chat_id=recipient, text="❌ Продано. Черновик для публикации не создан.\n" + src_line, disable_web_page_preview=True)
+            api("/api/queue/done", {"group": group})
+        return
     media = draft_media(g)
     kind = editorial_type(text, bool(g.get("photos")) or any(m["kind"] == "photo" for m in media),
                           any(m["kind"] == "video" for m in media), bool(eur))
@@ -355,12 +384,16 @@ def make_draft(g, photo_loader=None):
     if not photos:
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (в посте нет фото): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
-    a = ai(text, photos) or fallback(text)
-    a = clean(a, text)
+    analysis = ai(text, photos)
+    a = clean(analysis or fallback(text), text)
+    a["size"] = None  # The model cannot declare supplier availability.
+    a["colors"] = declared_colors(text)
     if g.get("src", "").lower() == "italianshopsman":
         a["men"] = True
     if not a.get("skip") and re.search(r"(в|у)\s+(наявност\w*|наличии)\s+(в|у)\s+(україн|украин|білорус|беларус|белорус|рб\b|мінськ|минск)|вже\s+(в|у)\s+україн|уже\s+в\s+(украин|беларус|белорус)", text, re.I):
         a["skip"] = "вещь уже в Украине или Беларуси"
+    if re.search(r"продан|розпрод|распрод|sold", str(a.get("skip") or ""), re.I):
+        a["skip"] = None  # Only explicit supplier text controls sold status.
     if a.get("skip") or not eur:
         reason = a.get("skip") or "нет цены в евро"
         if photo_loader:
@@ -374,12 +407,18 @@ def make_draft(g, photo_loader=None):
     mi = a.get("main_photo") if isinstance(a.get("main_photo"), int) and 0 <= a["main_photo"] < len(photos) else 0
     order = [photos[mi]] + [p for i, p in enumerate(photos) if i != mi]
     out = card(order[:3], a["brand"], a["title"][:1].upper() + a["title"][1:], price, old, disc, a.get("colors"), f"{TMP}/card.jpg", eur=eur)
-    html = build_caption(a, price, old, disc)
+    html = with_stock(build_caption(a, price, old, disc), stock)
     startapp = f"e{dnum(eur)}" + (f"_o{dnum(old_eur)}" if old else "") + f"_c{a['weight']}_k{dnum(round(k, 2))}_f2"
     calc = f"{eur:g} € × {str(round(k, 2)).replace('.', ',')} × 1,20 → {rub(price)}"
     priv = ["", "———", "🔒 Только для вас (в канал не попадёт):", src_line, f"Курс: {str(round(k, 2)).replace('.', ',')} · {calc}", f"Вес: {a['weight'].replace('05', '0,5')} кг"]
-    if not disc or disc < 40:
-        priv.append("⚠️ Скидка меньше 40 % — проверьте, что вещь выгоднее, чем в российских магазинах")
+    if disc is None:
+        priv.append("⚠️ Скидка не подтверждена: нет исходной старой цены.")
+    elif disc < 40:
+        priv.append("⚠️ Скидка меньше 40 % — сравните цену перед согласованием.")
+    if analysis is None:
+        priv.append("⚠️ Анализ фото не завершился. Проверьте название и варианты.")
+    if stock["state"] == "review":
+        priv.append("⚠️ Статус наличия неясен. Сверьте исходный пост.")
     if not a["title"]:
         priv.append("⚠️ Не определено название товара. Проверьте фото и исходный пост перед согласованием.")
     gallery = draft_media(g)
@@ -395,7 +434,7 @@ def make_draft(g, photo_loader=None):
             "c": a["weight"], "k": round(k, 2), "cat": a["category"], "men": bool(a.get("men")), "sale": bool(old), "f": 2}
     api("/api/idraft", {"key": key, "html": html, "file_id": file_id, "startapp": startapp, "item": item, "srcDate": g["date"],
                         "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000),
-                         "gallery": gallery})
+                         "gallery": gallery, "source": supplier, "stock": stock, "sourcePrices": [eur, old_eur]})
     if not photo_loader:
         api("/api/queue/done", {"group": group})
     log("draft sent")
@@ -436,6 +475,59 @@ def add_brand_to_nav(tag):
     return True
 
 
+def verify_product(d, key, decision=None):
+    source = d.get("source")
+    if not source:
+        if ":" in key:
+            ch, number = key.split(":", 1)
+            source = source_key(ch, number)
+        if not source:
+            return d
+    try:
+        text = read_source(source)
+    except requests.RequestException:
+        text = None
+    stock = inspect_stock(text)
+    price, old = parse_prices(text) if text else (None, None)
+    watchers = [(d["chat"], d["msg"])]
+    if decision and decision.get("chat") and decision.get("msg"):
+        watchers.append((decision["chat"], decision["msg"]))
+    if d.get("supplier_copy"):
+        lana = api("/api/state").get("lana")
+        if lana:
+            watchers.append((lana, d["supplier_copy"]))
+    watchers = list(dict.fromkeys(watchers))
+    retry_button = {"inline_keyboard": [[{"text": "🔁 Проверить снова", "callback_data": f"ipub:{key}"},
+                                         {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+    if stock["state"] == "sold":
+        for chat, msg in watchers:
+            tg("editMessageReplyMarkup", chat_id=chat, message_id=msg,
+               reply_markup={"inline_keyboard": [[{"text": "❌ Продано", "callback_data": "noop"}]]})
+        tg("sendMessage", chat_id=(decision or {}).get("chat") or d["chat"], text="❌ Продано по данным поставщика. Товар не опубликован.")
+        return None
+    stored = d.get("sourcePrices") or [d.get("item", {}).get("eur"), d.get("item", {}).get("oldEur")]
+    if not text or stock["state"] == "review" or price is None or list(stored) != [price, old]:
+        reason = "источник недоступен" if not text else "наличие неясно" if stock["state"] == "review" else "изменилась или не подтверждена цена"
+        api("/api/forget", {"key": key})
+        for chat, msg in watchers:
+            tg("editMessageReplyMarkup", chat_id=chat, message_id=msg, reply_markup=retry_button)
+        tg("sendMessage", chat_id=(decision or {}).get("chat") or d["chat"], text="Пост не опубликован: " + reason + ". Проверьте исходный пост: https://t.me/" + source)
+        return None
+    old_stock = d.get("stock") or {"state": "unknown", "sizes": [], "sold": []}
+    revised = {**d, "source": source, "sourcePrices": [price, old], "stock": stock, "html": with_stock(d["html"], stock)}
+    if stock != old_stock or revised["html"] != d["html"]:
+        reply = {"inline_keyboard": [[{"text": "✅ Согласовать обновлённый черновик", "callback_data": f"ipub:{key}"},
+                                     {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+        body = "♻️ Сверено с поставщиком. Проверьте обновлённые размеры и наличие.\n\n" + revised["html"]
+        for chat, msg in watchers:
+            tg("editMessageCaption", chat_id=chat, message_id=msg, caption=body, parse_mode="HTML", reply_markup=reply)
+        if not api("/api/idraft", revised).get("ok"):
+            raise RuntimeError("Could not save revised stock")
+        api("/api/forget", {"key": key})
+        return None
+    return revised
+
+
 def do_publish(key):
     d = api(f"/api/idraft?key={requests.utils.quote(key)}")
     if not d.get("key"):
@@ -474,6 +566,9 @@ def do_publish(key):
         tg("editMessageReplyMarkup", chat_id=d["chat"], message_id=d["msg"], reply_markup={"inline_keyboard": [[{"text": f"✅ Опубликовано №{n}", "url": f"https://t.me/buyitru/{n}"}]]})
         log("published text", n)
         return
+    d = verify_product(d, key, dec)
+    if not d:
+        return
     btn = lambda sa: {"inline_keyboard": [[{"text": "💶 Цена и заказ", "url": f"https://t.me/ItalBridgeBot/shop?startapp={sa}"}]]}
     res = tg("sendPhoto", chat_id=CHANNEL, photo=d["file_id"], caption=d["html"], parse_mode="HTML", reply_markup=btn(d["startapp"]))
     n = res["message_id"]
@@ -500,6 +595,9 @@ def do_publish(key):
         if not any(i.get("post") == n for i in cat["items"]):
             it = dict(d["item"]); it.update({"post": n, "date": dt.datetime.now(MSK).strftime("%Y-%m-%d"), "img": f"img/{n}.jpg"})
             entry = {k: it.get(k) for k in ["post", "brand", "title", "price", "old", "disc", "eur", "oldEur", "c", "k", "cat", "men", "sale", "date", "img"] + (["f"] if it.get("f") else [])}
+            if d.get("source"):
+                entry["source"] = d["source"]
+                entry["stock"] = d["stock"]
             if d.get("gallery"):
                 media = write_gallery(ROOT, n, d["gallery"], load_gallery_tg, log)
                 if media:

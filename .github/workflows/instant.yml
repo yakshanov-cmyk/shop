@@ -20,6 +20,19 @@ concurrency:
   group: instant-${{ github.event.action }}-${{ github.event.client_payload.group || github.event.client_payload.key }}
   cancel-in-progress: false
 jobs:
+  stock_test:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests
+      - name: Test stock without Telegram or publishing
+        run: python3 -m unittest discover -s bot -p test_stock.py -v
   run:
     if: github.event_name == 'repository_dispatch' && (github.event.action == 'draft' || github.event.action == 'publish')
     runs-on: ubuntu-latest
@@ -106,7 +119,10 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 bot/collect_suppliers.py
+        run: |
+          git config user.name "ItalBridge bot"
+          git config user.email "bot@users.noreply.github.com"
+          python3 bot/collect_suppliers.py
   euro:
     concurrency:
       group: italbridge-euro-draft
