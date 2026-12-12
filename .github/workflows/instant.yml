@@ -1,4 +1,5 @@
 name: instant
+# 2026-12-12: recover the missed morning draft without publishing.
 on:
   push:
     paths: ['.github/workflows/instant.yml']
