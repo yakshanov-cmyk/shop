@@ -884,6 +884,16 @@ export default {
     return new Response("ItalBridge bot is running");
   },
   async scheduled(ev, env) {
+    // 09:00 and 19:00 Moscow are the only automatic supplier windows.
+    if (ev.cron === "0 6 * * *" || ev.cron === "0 16 * * *") {
+      const lag = Date.now() - ev.scheduledTime;
+      if (!Number.isFinite(lag) || lag < -60000 || lag >= 300000) {
+        console.log("Skipping stale supplier clock");
+        return;
+      }
+      if (!(await ghDispatch(env, "supplier_clock", { slot_at: ev.scheduledTime }))) throw new Error("Supplier draft dispatch failed");
+      return;
+    }
     // 04:58 UTC starts the private 08:00 Moscow euro draft.
     if (ev.cron === "58 4 * * *") {
       const lag = Date.now() - ev.scheduledTime;
