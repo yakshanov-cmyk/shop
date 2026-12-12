@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
-from instant import OWNER, TMP, api, make_draft, tg
+from instant import OWNER, TMP, api, make_draft, supplier_slot_open, tg
 from gallery import allowed_cdn
 from editorial import editorial_type
 
@@ -73,6 +73,9 @@ def download_images(urls):
 
 
 def collect():
+    if not supplier_slot_open():
+        print("Skipped stale supplier slot", flush=True)
+        return
     cutoff = time.time() - 48 * 3600
     lana = api("/api/state").get("lana")
     created = 0
@@ -80,6 +83,9 @@ def collect():
     for channel in CHANNELS:
         try:
             for post, urls in posts(channel, cutoff):
+                if not supplier_slot_open():
+                    print("Supplier slot closed; remaining posts stay for next window", flush=True)
+                    return
                 key = f"{channel}:{post['srcMsg']}"
                 draft = api(f"/api/idraft?key={key}")
                 if not draft.get("key"):
@@ -100,6 +106,9 @@ def collect():
         except Exception as error:
             print(f"{channel}: {type(error).__name__}", flush=True)
             failures += 1
+    if not supplier_slot_open():
+        print("Supplier slot closed before summary", flush=True)
+        return
     status = (f"Новых черновиков на согласование: {created}." if created else
               "Новых черновиков на согласование нет.")
     if failures:
