@@ -38,8 +38,23 @@ def log(*a):
 
 
 # ---------- Telegram и бот ----------
+def supplier_slot_open():
+    slot = os.environ.get("SUPPLIER_SLOT_AT")
+    if not slot:
+        return True
+    try:
+        start = int(slot) / 1000
+        stamp = dt.datetime.fromtimestamp(start, dt.timezone.utc)
+        now = time.time()
+        return (stamp.hour, stamp.minute, stamp.second) in ((6, 0, 0), (16, 0, 0)) and start <= now < start + 300
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
 def tg(method, files=None, **params):
     for attempt in range(5):
+        if method in ("sendMessage", "sendPhoto", "sendVideo", "copyMessage") and not supplier_slot_open():
+            raise RuntimeError("Supplier delivery window closed")
         if files:
             r = requests.post(f"https://api.telegram.org/bot{BOT}/{method}", data={k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v) for k, v in params.items()}, files=files, timeout=60)
         else:
