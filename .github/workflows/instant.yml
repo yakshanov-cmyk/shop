@@ -7,17 +7,16 @@ on:
   repository_dispatch:
     types: [draft, publish, euro_clock, supplier_clock]
   schedule:
-    # Moscow: greeting primary/backup; suppliers may only deliver in their windows.
-    - cron: '58 4 * * *'
-    - cron: '12 5 * * *'
-    - cron: '0 6 * * *'
-    - cron: '0 16 * * *'
+    # Start runners off the hour, then hold delivery until the Moscow window.
+    - cron: '25 4 * * *'
+    - cron: '25 5 * * *'
+    - cron: '25 15 * * *'
   workflow_dispatch:
 permissions:
   contents: write
   models: read
 concurrency:
-  group: instant-${{ github.event.action }}-${{ github.event.client_payload.group || github.event.client_payload.key }}
+  group: instant-${{ github.event.schedule || github.event.action }}-${{ github.event.client_payload.group || github.event.client_payload.key }}
   cancel-in-progress: false
 jobs:
   stock_test:
@@ -54,25 +53,33 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
   sweep:
-    if: (github.event_name == 'schedule' && (github.event.schedule == '0 6 * * *' || github.event.schedule == '0 16 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
+    if: (github.event_name == 'schedule' && (github.event.schedule == '25 5 * * *' || github.event.schedule == '25 15 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       SUPPLIER_SLOT_AT: ${{ github.event.action == 'supplier_clock' && (github.event.client_payload.slot_at || 'invalid') || '' }}
     steps:
-      - name: Check delivery window for the scheduled backup
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pillow requests beautifulsoup4
+      - name: Wait for the Moscow supplier window
         if: github.event_name == 'schedule'
         env:
           BACKUP_CRON: ${{ github.event.schedule }}
         run: |
           case "$BACKUP_CRON" in
-            "0 6 * * *") hour=06 ;;
-            "0 16 * * *") hour=16 ;;
+            "25 5 * * *") hour=06 ;;
+            "25 15 * * *") hour=16 ;;
             *) echo "Unexpected supplier backup schedule"; exit 1 ;;
           esac
           slot=$(date -u -d "$(date -u +%F)T${hour}:00:00Z" +%s)
           echo "SUPPLIER_SLOT_AT=${slot}000" >> "$GITHUB_ENV"
+          now=$(date -u +%s)
+          if (( now < slot && slot - now <= 2400 )); then
+            sleep "$((slot - now))"
+          fi
       - name: Retry pending drafts from the Cloudflare queue
         uses: actions/github-script@v7
         with:
@@ -111,10 +118,6 @@ jobs:
             }
             core.info(`Draft jobs requested: ${groups.size - failed}`);
             if (failed) throw new Error(`Failed to request ${failed} draft job(s)`);
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -q pillow requests beautifulsoup4
       - name: Collect supplier posts and confirm delivery to reviewers
         if: ${{ !cancelled() }}
         env:
@@ -128,9 +131,9 @@ jobs:
       group: italbridge-euro-draft
       cancel-in-progress: false
     # The morning greeting and exchange rate are not part of supplier collection.
-    if: (github.event_name == 'schedule' && (github.event.schedule == '12 5 * * *' || github.event.schedule == '58 4 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
+    if: (github.event_name == 'schedule' && github.event.schedule == '25 4 * * *') || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -142,8 +145,15 @@ jobs:
         run: |
           case "$GITHUB_EVENT_NAME" in
             schedule|repository_dispatch)
-              now=$(date -u +%H%M)
-              if (( 10#$now < 458 || 10#$now > 545 )); then
+              today=$(date -u +%F)
+              start=$(date -u -d "${today}T04:58:00Z" +%s)
+              end=$(date -u -d "${today}T05:00:00Z" +%s)
+              now=$(date -u +%s)
+              if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( now < start && start - now <= 2400 )); then
+                sleep "$((start - now))"
+              fi
+              now=$(date -u +%s)
+              if (( now < start || now >= end )); then
                 echo "Skipped stale euro draft slot"
                 exit 0
               fi
