@@ -904,6 +904,13 @@ export default {
       if (!(await ghDispatch(env, "euro_clock", {}))) throw new Error("Euro draft dispatch failed");
       return;
     }
+    if (ev.cron === "0 15 * * *") {
+      const lag = Date.now() - ev.scheduledTime;
+      if (Number.isFinite(lag) && lag >= -60000 && lag < 600000) {
+        const requested = await ghDispatch(env, "supplier_prepare", { slot_at: ev.scheduledTime + 3600000 });
+        console.log(requested ? "Evening supplier preparation requested" : "Evening supplier preparation failed");
+      }
+    }
     await getKurs(env, true);
     // 07:00 UTC = 10:00 МСК — сводка; остальные запуски — только напоминания о просрочках
     const morning = new Date(ev.scheduledTime).getUTCHours() === 7;
