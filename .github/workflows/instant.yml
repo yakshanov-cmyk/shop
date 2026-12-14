@@ -5,12 +5,11 @@ on:
     paths: ['.github/workflows/instant.yml']
     branches: [main]
   repository_dispatch:
-    types: [draft, publish, euro_clock, supplier_clock]
+    types: [draft, publish, euro_clock, supplier_clock, supplier_prepare]
   schedule:
     # Start runners off the hour, then hold delivery until the Moscow window.
     - cron: '25 4 * * *'
     - cron: '25 5 * * *'
-    - cron: '25 15 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -53,12 +52,12 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           python3 bot/instant.py ${{ github.event.action }}
   sweep:
-    if: (github.event_name == 'schedule' && (github.event.schedule == '25 5 * * *' || github.event.schedule == '25 15 * * *')) || (github.event_name == 'repository_dispatch' && github.event.action == 'supplier_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
+    if: (github.event_name == 'schedule' && github.event.schedule == '25 5 * * *') || (github.event_name == 'repository_dispatch' && (github.event.action == 'supplier_clock' || github.event.action == 'supplier_prepare')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run missed supplier draft collection')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-      SUPPLIER_SLOT_AT: ${{ github.event.action == 'supplier_clock' && (github.event.client_payload.slot_at || 'invalid') || '' }}
+      SUPPLIER_SLOT_AT: ${{ (github.event.action == 'supplier_clock' || github.event.action == 'supplier_prepare') && (github.event.client_payload.slot_at || 'invalid') || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,7 +70,6 @@ jobs:
         run: |
           case "$BACKUP_CRON" in
             "25 5 * * *") hour=06 ;;
-            "25 15 * * *") hour=16 ;;
             *) echo "Unexpected supplier backup schedule"; exit 1 ;;
           esac
           slot=$(date -u -d "$(date -u +%F)T${hour}:00:00Z" +%s)
@@ -79,6 +77,23 @@ jobs:
           now=$(date -u +%s)
           if (( now < slot && slot - now <= 2400 )); then
             sleep "$((slot - now))"
+          fi
+      - name: Wait for the Cloudflare evening slot
+        if: github.event_name == 'repository_dispatch' && github.event.action == 'supplier_prepare'
+        run: |
+          day=$(date -u +%F)
+          target=$(date -u -d "${day}T16:00:00Z" +%s)
+          if [[ "$SUPPLIER_SLOT_AT" != "${target}000" ]]; then
+            echo "Invalid evening slot"
+            exit 1
+          fi
+          now=$(date -u +%s)
+          if (( target - now > 3660 || now >= target + 300 )); then
+            echo "Invalid or expired evening preparation"
+            exit 1
+          fi
+          if (( now < target )); then
+            sleep "$((target - now))"
           fi
       - name: Retry pending drafts from the Cloudflare queue
         uses: actions/github-script@v7
@@ -119,7 +134,7 @@ jobs:
             core.info(`Draft jobs requested: ${groups.size - failed}`);
             if (failed) throw new Error(`Failed to request ${failed} draft job(s)`);
       - name: Collect supplier posts and confirm delivery to reviewers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event.action != 'supplier_prepare' || success()) }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
