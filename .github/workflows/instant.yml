@@ -83,10 +83,15 @@ jobs:
         run: |
           day=$(date -u +%F)
           target=$(date -u -d "${day}T16:00:00Z" +%s)
-          if [[ "$SUPPLIER_SLOT_AT" != "${target}000" ]]; then
+          # Cloudflare may report execution seconds within the configured cron minute.
+          # Validate the day and minute, then use the exact slot for all send guards.
+          target_ms=$((target * 1000))
+          if [[ ! "$SUPPLIER_SLOT_AT" =~ ^[1-9][0-9]{12}$ ]] ||
+             (( SUPPLIER_SLOT_AT < target_ms || SUPPLIER_SLOT_AT >= target_ms + 60000 )); then
             echo "Invalid evening slot"
             exit 1
           fi
+          echo "SUPPLIER_SLOT_AT=$target_ms" >> "$GITHUB_ENV"
           now=$(date -u +%s)
           if (( target - now > 3660 || now >= target + 300 )); then
             echo "Invalid or expired evening preparation"
