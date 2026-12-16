@@ -152,19 +152,21 @@ def review_catalog():
         try:
             text = read_source(item["source"])
         except requests.RequestException:
-            return None
+            return "unreadable", None
         if not text:
-            return None
+            return "unreadable", None
         stock = inspect_stock(text)
         if stock["state"] == "review":
-            return None
+            return "ambiguous", None
         if item.get("stock", {}).get("state") == "partial" and stock["state"] == "unknown":
-            return None
-        return stock
+            return "no_explicit_sale", None
+        return (stock["state"] if stock["state"] != "unknown" else "no_explicit_sale"), stock
 
     changed = 0
+    outcomes = dict.fromkeys(("unreadable", "ambiguous", "no_explicit_sale", "partial", "sold"), 0)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for item, stock in zip(recent, pool.map(inspect_item, recent)):
+        for item, (outcome, stock) in zip(recent, pool.map(inspect_item, recent)):
+            outcomes[outcome] += 1
             if stock is not None and stock != item.get("stock"):
                 item["stock"] = stock
                 changed += 1
@@ -173,6 +175,7 @@ def review_catalog():
             json.dump(catalog, file, ensure_ascii=False, indent=1)
         push_with_retry("Каталог: сверка размеров и наличия")
     print(f"Supplier catalog stock review: {len(recent)} checked, {changed} updated", flush=True)
+    print("Supplier stock source outcomes:", json.dumps(outcomes, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
