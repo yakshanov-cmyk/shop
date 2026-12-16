@@ -1,6 +1,45 @@
 {
- "updated": "2026-12-11",
+ "updated": "2026-12-16",
  "items": [
+  {
+   "post": 13583,
+   "brand": "Saint Laurent",
+   "title": "",
+   "price": 24900,
+   "old": 418000,
+   "disc": 94,
+   "eur": 220,
+   "oldEur": 3700,
+   "c": "1",
+   "k": 94.13,
+   "cat": "одежда",
+   "men": false,
+   "sale": true,
+   "date": "2026-12-16",
+   "img": "img/13583.jpg",
+   "f": 2,
+   "source": "italianshops/19446",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13583_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13583_2.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13583_3.jpg"
+    }
+   ]
+  },
   {
    "post": 13580,
    "brand": "Gucci",
