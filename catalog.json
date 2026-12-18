@@ -2,6 +2,31 @@
  "updated": "2026-12-18",
  "items": [
   {
+   "post": 13588,
+   "brand": "Gucci",
+   "title": "",
+   "price": 13600,
+   "old": null,
+   "disc": null,
+   "eur": 120,
+   "oldEur": null,
+   "c": "1",
+   "k": 94.35,
+   "cat": "одежда",
+   "men": true,
+   "sale": false,
+   "date": "2026-12-18",
+   "img": "img/13588.jpg",
+   "f": 2,
+   "source": "italianshopsman/7400",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   }
+  },
+  {
    "post": 13586,
    "brand": "Gucci",
    "title": "",
