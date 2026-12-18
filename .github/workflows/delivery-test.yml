@@ -1,0 +1,40 @@
+name: Offline delivery regression tests
+on:
+  pull_request:
+    paths:
+      - 'bot/**'
+      - '.github/workflows/instant.yml'
+      - '.github/workflows/delivery-test.yml'
+  push:
+    branches: [main, italbridge-delivery-resilience-20261218]
+    paths:
+      - 'bot/**'
+      - '.github/workflows/instant.yml'
+      - '.github/workflows/delivery-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q pillow requests beautifulsoup4 pyyaml
+      - name: Run stock and delivery tests with no service credentials
+        run: |
+          python -m unittest discover -s bot -p 'test_*.py' -v
+      - name: Check that the ordinary collection no longer depends on the queue
+        run: |
+          python - <<'PY'
+          import yaml
+          with open('.github/workflows/instant.yml') as f:
+              steps=yaml.load(f,Loader=yaml.BaseLoader)['jobs']['sweep']['steps']
+          names=[s.get('name') for s in steps]
+          collect=names.index('Collect supplier posts and confirm delivery to reviewers')
+          queue=names.index('Retry pending drafts from the Cloudflare queue')
+          assert collect < queue and '!cancelled()' in steps[queue]['if']
+          assert 'success()' not in steps[collect].get('if','')
+          PY

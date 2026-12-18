@@ -1,6 +1,7 @@
 """Collect recent supplier posts from public Telegram channel previews."""
 import datetime as dt
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 import re
 import time
@@ -9,7 +10,8 @@ from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
-from instant import OWNER, ROOT, TMP, api, git, make_draft, push_with_retry, supplier_slot_open, tg
+from instant import OWNER, ROOT, TMP, api, deliver_prepared, git, make_draft, push_with_retry, supplier_slot_open, tg
+from delivery import send_once
 from gallery import allowed_cdn
 from editorial import editorial_type
 from stock import caption_text, inspect as inspect_stock, read_source
@@ -75,39 +77,76 @@ def download_images(urls):
     return paths
 
 
-def collect():
-    if not supplier_slot_open():
-        print("Skipped stale supplier slot", flush=True)
-        return
-    cutoff = time.time() - 48 * 3600
-    lana = api("/api/state").get("lana")
-    created = 0
-    failures = 0
+def prepare_collection(batch, slot=None):
+    cutoff = (slot or time.time()) - 48 * 3600
+    deadline = slot - 60 if slot else None
     for channel in CHANNELS:
         try:
             for post, urls in posts(channel, cutoff):
-                if not supplier_slot_open():
-                    print("Supplier slot closed; remaining posts stay for next window", flush=True)
+                if deadline and time.time() >= deadline:
+                    batch["failed"].update(CHANNELS)
                     return
                 key = f"{channel}:{post['srcMsg']}"
-                draft = api(f"/api/idraft?key={key}")
-                if not draft.get("key"):
-                    if not draft.get("missing"):
-                        raise RuntimeError("Unexpected draft lookup response")
-                    make_draft(post, lambda: download_images(urls))
+                signature = post.get("text", "")
+                if batch["seen"].get(key) == signature:
+                    continue
+                batch["posts"].pop(key, None)
+                try:
                     draft = api(f"/api/idraft?key={key}")
-                    if draft.get("key"):
-                        created += 1
-                if draft.get("chat") == OWNER and lana and lana != OWNER and not draft.get("supplier_copy"):
-                    decision = api(f"/api/dec?key={key}")
-                    if decision:
-                        continue
-                    markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
-                                                   {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
-                    copy = tg("copyMessage", chat_id=lana, from_chat_id=OWNER, message_id=draft["msg"], reply_markup=markup)
-                    api("/api/idraft", {**draft, "supplier_copy": copy["message_id"]})
+                    if not draft.get("key") and not draft.get("missing"):
+                        raise RuntimeError("Unexpected draft lookup response")
+                    staged = []
+                    if not draft.get("key"):
+                        make_draft(post, lambda: download_images(urls), stage=staged.append)
+                    if staged:
+                        media_bytes = lambda item: len(item[3][3]) if item and item[3] else 0
+                        if media_bytes(staged[0]) + sum(map(media_bytes, batch["posts"].values())) > 96 * 1024 * 1024:
+                            raise RuntimeError("Supplier preparation media budget reached")
+                    if staged or draft.get("key"):
+                        batch["posts"][key] = staged[0] if staged else None
+                    batch["seen"][key] = signature
+                except Exception as error:
+                    print(f"{channel}: preparation {type(error).__name__}", flush=True)
+                    batch["failed_items"].add(key)
+                else:
+                    batch["failed_items"].discard(key)
         except Exception as error:
             print(f"{channel}: {type(error).__name__}", flush=True)
+            batch["failed"].add(channel)
+        else:
+            batch["failed"].discard(channel)
+
+
+def deliver_collection(batch):
+    if not supplier_slot_open():
+        print("Skipped stale supplier slot", flush=True)
+        return
+    lana = api("/api/state").get("lana")
+    created = 0
+    failures = len(batch["failed"]) + len(batch["failed_items"])
+    for key, prepared in sorted(batch["posts"].items(), key=lambda entry: entry[1] is None):
+        if not supplier_slot_open():
+            print("Supplier slot closed; remaining posts stay for next window", flush=True)
+            return
+        try:
+            draft = api(f"/api/idraft?key={key}")
+            if not draft.get("key") and prepared:
+                if not draft.get("missing"):
+                    raise RuntimeError("Unexpected draft lookup response")
+                draft = deliver_prepared(prepared)
+                created += not draft.get("_reused")
+            if draft.get("chat") == OWNER and lana and lana != OWNER and not draft.get("supplier_copy"):
+                decision = api(f"/api/dec?key={key}")
+                if decision:
+                    continue
+                markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
+                                               {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+                copy = send_once(api, lambda: tg("copyMessage", chat_id=lana, from_chat_id=OWNER,
+                                 message_id=draft["msg"], reply_markup=markup), "reviewer-copy:" + key, lana)
+                if not api("/api/idraft", {**draft, "supplier_copy": copy["message_id"]}).get("ok"):
+                    raise RuntimeError("Could not save supplier reviewer copy")
+        except Exception as error:
+            print(f"Supplier card incomplete: {type(error).__name__}", flush=True)
             failures += 1
     if not supplier_slot_open():
         print("Supplier slot closed before summary", flush=True)
@@ -115,21 +154,57 @@ def collect():
     status = (f"Новых черновиков на согласование: {created}." if created else
               "Новых черновиков на согласование нет.")
     if failures:
-        status += " Часть каналов проверить не удалось."
+        status += " Подборка неполная: не все источники или карточки удалось обработать."
     text = "ItalBridge · Проверка поставщиков завершена. " + status
     for role, chat in (("owner", OWNER), ("manager", lana)):
         if not chat or (role == "manager" and chat == OWNER):
             continue
         try:
-            sent = tg("sendMessage", chat_id=chat, text=text)
+            slot = os.environ.get("SUPPLIER_SLOT_AT")
+            if slot:
+                sent = send_once(api, lambda: tg("sendMessage", chat_id=chat, text=text), "supplier-summary:" + slot, chat)
+            else:
+                sent = tg("sendMessage", chat_id=chat, text=text)
             if str(sent["chat"]["id"]) != str(chat) or not sent.get("message_id"):
                 raise RuntimeError("Unexpected Telegram receipt")
-            print(f"Collection summary accepted: {role}, new drafts: {created}", flush=True)
+            if sent.get("_reused"):
+                print(f"Collection summary receipt recovered without resending: {role}", flush=True)
+            else:
+                print(f"Collection summary accepted: {role}, new drafts: {created}", flush=True)
         except Exception as error:
             print(f"Summary delivery failed: {role}, {type(error).__name__}", flush=True)
             failures += 1
     if failures or not lana:
         raise RuntimeError("Supplier collection or reviewer delivery incomplete")
+
+
+def collect():
+    batch = {"posts": {}, "seen": {}, "failed": set(), "failed_items": set()}
+    raw_slot = os.environ.get("SUPPLIER_SLOT_AT")
+    if raw_slot and os.environ.get("SUPPLIER_EARLY_PREP") == "1":
+        slot = int(raw_slot) / 1000  # Workflow validates and normalizes it first.
+        def wait_until(target):
+            delay = target - time.time()
+            if delay > 0:
+                time.sleep(delay)
+        wait_until(slot - 20 * 60)
+        if time.time() < slot - 60:
+            prepare_collection(batch, slot)
+            if time.time() < slot - 180:
+                wait_until(slot - 180)
+                prepare_collection(batch, slot)
+        else:
+            # An unusually late runner still tries inside the window, never afterwards.
+            wait_until(slot)
+            if supplier_slot_open():
+                prepare_collection(batch)
+            else:
+                batch["failed"].update(CHANNELS)
+        print(f"Supplier preparation complete: {len(batch['posts'])} candidates; {len(batch['failed'])} incomplete sources", flush=True)
+        wait_until(slot)
+    elif supplier_slot_open():
+        prepare_collection(batch)
+    deliver_collection(batch)
 
 
 def review_catalog():
