@@ -6,10 +6,6 @@ on:
     branches: [main]
   repository_dispatch:
     types: [draft, publish, euro_clock, supplier_clock, supplier_prepare]
-  schedule:
-    # Start runners off the hour, then hold delivery until the Moscow window.
-    - cron: '25 4 * * *'
-    - cron: '25 5 * * *'
   workflow_dispatch:
 permissions:
   contents: write
