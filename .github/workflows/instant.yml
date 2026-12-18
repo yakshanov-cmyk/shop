@@ -78,23 +78,28 @@ jobs:
           if (( now < slot && slot - now <= 2400 )); then
             sleep "$((slot - now))"
           fi
-      - name: Wait for the Cloudflare evening slot
+      - name: Wait for the Cloudflare supplier slot
         if: github.event_name == 'repository_dispatch' && github.event.action == 'supplier_prepare'
         run: |
           day=$(date -u +%F)
           target=$(date -u -d "${day}T16:00:00Z" +%s)
+          morning=$(date -u -d "${day}T06:00:00Z" +%s)
+          if [[ "$SUPPLIER_SLOT_AT" =~ ^[1-9][0-9]{12}$ ]] &&
+             (( SUPPLIER_SLOT_AT >= morning * 1000 && SUPPLIER_SLOT_AT < morning * 1000 + 60000 )); then
+            target=$morning
+          fi
           # Cloudflare may report execution seconds within the configured cron minute.
           # Validate the day and minute, then use the exact slot for all send guards.
           target_ms=$((target * 1000))
           if [[ ! "$SUPPLIER_SLOT_AT" =~ ^[1-9][0-9]{12}$ ]] ||
              (( SUPPLIER_SLOT_AT < target_ms || SUPPLIER_SLOT_AT >= target_ms + 60000 )); then
-            echo "Invalid evening slot"
+            echo "Invalid supplier slot"
             exit 1
           fi
           echo "SUPPLIER_SLOT_AT=$target_ms" >> "$GITHUB_ENV"
           now=$(date -u +%s)
           if (( target - now > 3660 || now >= target + 300 )); then
-            echo "Invalid or expired evening preparation"
+            echo "Invalid or expired supplier preparation"
             exit 1
           fi
           if (( now < target )); then
@@ -153,7 +158,7 @@ jobs:
     # The morning greeting and exchange rate are not part of supplier collection.
     if: (github.event_name == 'schedule' && github.event.schedule == '25 4 * * *') || (github.event_name == 'repository_dispatch' && github.event.action == 'euro_clock') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Send daily euro draft')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -162,6 +167,7 @@ jobs:
       - name: Send or refresh the morning euro draft
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          EURO_SLOT_AT: ${{ github.event.client_payload.slot_at || '' }}
         run: |
           case "$GITHUB_EVENT_NAME" in
             schedule|repository_dispatch)
@@ -169,14 +175,18 @@ jobs:
               start=$(date -u -d "${today}T04:58:00Z" +%s)
               end=$(date -u -d "${today}T05:00:00Z" +%s)
               now=$(date -u +%s)
-              if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( now < start && start - now <= 2400 )); then
-                sleep "$((start - now))"
+              if [[ "$GITHUB_EVENT_NAME" == repository_dispatch && -n "$EURO_SLOT_AT" ]]; then
+                if [[ ! "$EURO_SLOT_AT" =~ ^[1-9][0-9]{12}$ ]] ||
+                   (( EURO_SLOT_AT < start * 1000 || EURO_SLOT_AT >= start * 1000 + 60000 )); then
+                  echo "Invalid dated euro slot"
+                  exit 1
+                fi
               fi
-              now=$(date -u +%s)
-              if (( now < start || now >= end )); then
+              if (( start - now > 3540 || now >= end )); then
                 echo "Skipped stale euro draft slot"
                 exit 0
               fi
+              export EURO_SEND_FROM="$start" EURO_SEND_UNTIL="$end"
               ;;
           esac
           python3 bot/euro_draft.py
