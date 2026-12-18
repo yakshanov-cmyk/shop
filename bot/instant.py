@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from card import card, thumb  # noqa: E402
 from gallery import IMAGE_LIMIT, VIDEO_LIMIT, draft_media, fetch_media, write_gallery  # noqa: E402
 from editorial import editorial_type, editorial_caption  # noqa: E402
+from delivery import send_once  # noqa: E402
 from stock import declared_colors, inspect as inspect_stock, read_source, source_key, with_stock
 
 BOT = os.environ.get("BOT_TOKEN", "")
@@ -54,9 +55,16 @@ def supplier_slot_open():
 
 def tg(method, files=None, **params):
     for attempt in range(5):
-        if method in ("sendMessage", "sendPhoto", "sendVideo", "copyMessage") and not supplier_slot_open():
-            raise RuntimeError("Supplier delivery window closed")
+        if method in ("sendMessage", "sendPhoto", "sendVideo", "copyMessage"):
+            if not supplier_slot_open():
+                raise RuntimeError("Supplier delivery window closed")
+            end = os.environ.get("EURO_SEND_UNTIL")
+            if end and not int(os.environ["EURO_SEND_FROM"]) <= time.time() < int(end):
+                raise RuntimeError("Euro delivery window closed")
         if files:
+            for _, stream, *_ in files.values():
+                if hasattr(stream, "seek"):
+                    stream.seek(0)
             r = requests.post(f"https://api.telegram.org/bot{BOT}/{method}", data={k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v) for k, v in params.items()}, files=files, timeout=60)
         else:
             r = requests.post(f"https://api.telegram.org/bot{BOT}/{method}", json=params, timeout=60)
@@ -325,7 +333,7 @@ def do_draft(group):
     make_draft(g)
 
 
-def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader):
+def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader, stage=None):
     html_text = editorial_caption(kind, text, esc)
     priv = "\n\n🔒 Источник для проверки: " + esc(src_line)
     markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
@@ -333,7 +341,7 @@ def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader)
     video = next((x for x in media if x["kind"] == "video"), None)
     photo = next((x for x in media if x["kind"] == "photo"), None)
     data = {"key": key, "html": html_text, "srcDate": g["date"], "post_type": kind, "chat": recipient}
-    result = None
+    attachment = None
     caption = "📝 Отдельный черновик · не попадёт в каталог\n\n" + html_text + priv
     if video:
         try:
@@ -345,10 +353,8 @@ def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader)
             log("editorial video unavailable", type(error).__name__)
             caption += "\n⚠️ Видео не удалось приложить. Проверьте черновик перед публикацией."
         else:
-            result = tg("sendVideo", files={"video": ("video.mp4", io.BytesIO(content), "video/mp4")},
-                        chat_id=recipient, caption=caption, parse_mode="HTML", supports_streaming=True, reply_markup=markup)
-            data["editorial_video"] = result["video"]["file_id"]
-    if result is None and photo:
+            attachment = ("sendVideo", "video", "video.mp4", content, "video/mp4")
+    if attachment is None and photo:
         try:
             content = (fetch_media(photo["url"], IMAGE_LIMIT) if photo.get("url")
                        else load_gallery_tg(photo["file_id"], IMAGE_LIMIT))
@@ -356,25 +362,48 @@ def make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader)
             log("editorial photo unavailable", type(error).__name__)
             caption += "\n⚠️ Фото не удалось приложить."
         else:
-            result = tg("sendPhoto", files={"photo": ("photo.jpg", io.BytesIO(content), "image/jpeg")},
-                        chat_id=recipient, caption=caption, parse_mode="HTML", reply_markup=markup)
-            data["editorial_photo"] = result["photo"][-1]["file_id"]
-    if result is None:
-        if not text.strip():
-            if not photo_loader:
-                api("/api/queue/done", {"group": g["group"]})
-            return
-        result = tg("sendMessage", chat_id=recipient, text=caption, parse_mode="HTML",
-                    disable_web_page_preview=True, reply_markup=markup)
+            attachment = ("sendPhoto", "photo", "photo.jpg", content, "image/jpeg")
+    if attachment is None and not text.strip():
+        if not photo_loader:
+            api("/api/queue/done", {"group": g["group"]})
+        return
+    prepared = (data, caption, markup, attachment, g["group"] if not photo_loader else None)
+    if stage is not None:
+        stage(prepared)
+    else:
+        deliver_prepared(prepared)
+
+
+def deliver_prepared(prepared):
+    stored, caption, markup, attachment, queue_group = prepared
+    data = dict(stored)
+    recipient = data["chat"]
+    if attachment:
+        method, field, filename, content, mime = attachment
+        params = {"supports_streaming": True} if field == "video" else {}
+        result = send_once(api, lambda: tg(method, files={field: (filename, io.BytesIO(content), mime)}, chat_id=recipient,
+                           caption=caption, parse_mode="HTML", reply_markup=markup, **params), "draft:" + data["key"], recipient, field)
+        file_id = result[field]["file_id"] if field == "video" else result[field][-1]["file_id"]
+        data["editorial_" + field if data.get("post_type") else "file_id"] = file_id
+    else:
+        result = send_once(api, lambda: tg("sendMessage", chat_id=recipient, text=caption, parse_mode="HTML",
+                           disable_web_page_preview=True, reply_markup=markup), "draft:" + data["key"], recipient)
     data["msg"] = result["message_id"]
     if not api("/api/idraft", data).get("ok"):
-        raise RuntimeError("Could not save editorial draft")
-    if not photo_loader:
-        api("/api/queue/done", {"group": g["group"]})
-    log("editorial draft sent", kind)
+        raise RuntimeError("Could not save delivered draft")
+    if queue_group:
+        api("/api/queue/done", {"group": queue_group})
+    if result.get("_reused"):
+        log("Private draft receipt recovered without resending")
+        return {**data, "_reused": True}
+    if data.get("post_type"):
+        log("editorial draft sent", data["post_type"])
+    else:
+        log("draft sent")
+    return data
 
 
-def make_draft(g, photo_loader=None):
+def make_draft(g, photo_loader=None, *, stage=None):
     group = g["group"]
     # Старые записи очереди не содержат recipient: оставляем прежний адресат.
     recipient = g.get("recipient")
@@ -383,11 +412,15 @@ def make_draft(g, photo_loader=None):
     key = f"{g['src']}:{g['srcMsg']}" if g.get("srcMsg") and re.fullmatch(r"[A-Za-z]\w{3,}", g.get("src") or "") else f"fwd:{group}"
     key = key[:58]
     if api(f"/api/idraft?key={requests.utils.quote(key)}").get("key"):
+        if photo_loader:
+            return
         tg("sendMessage", chat_id=recipient, text="Этот пост уже обработан. Повторный черновик не создан.")
         log("already drafted"); api("/api/queue/done", {"group": group}); return
     age_h = (time.time() * 1000 - g["date"]) / 3600e3
     src_line = (f"https://t.me/{g['src']}/{g['srcMsg']}" if key != f"fwd:{group}" else f"переслано: {esc(g['src'])}") + f", пост от {msk(g['date'])}"
     if age_h > 48:
+        if photo_loader:
+            return
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (посту больше 2 суток): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
@@ -403,12 +436,14 @@ def make_draft(g, photo_loader=None):
     kind = editorial_type(text, bool(g.get("photos")) or any(m["kind"] == "photo" for m in media),
                           any(m["kind"] == "video" for m in media), bool(eur))
     if kind:
-        make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader)
+        make_editorial(g, recipient, key, src_line, text, kind, media, photo_loader, stage=stage)
         return
     if photo_loader and not eur:
         return
     photos = photo_loader() if photo_loader else [download(fid, f"{TMP}/p{i}.jpg") for i, fid in enumerate(g["photos"][:6])]
     if not photos:
+        if photo_loader:
+            raise RuntimeError("Supplier photos unavailable")
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (в посте нет фото): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     analysis = ai(text, photos)
@@ -457,16 +492,17 @@ def make_draft(g, photo_loader=None):
     kb = {"inline_keyboard": [[{"text": "💶 Цена и заказ (проверка)", "url": f"https://t.me/ItalBridgeBot/shop?startapp={startapp}"}],
                               [{"text": "✅ Опубликовать сразу", "callback_data": f"ipub:{key}"}, {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
     with open(out, "rb") as fh:
-        res = tg("sendPhoto", files={"photo": ("card.jpg", fh, "image/jpeg")}, chat_id=recipient, caption=caption, parse_mode="HTML", reply_markup=kb)
-    file_id = res["photo"][-1]["file_id"]
+        attachment = ("sendPhoto", "photo", "card.jpg", fh.read(), "image/jpeg")
     item = {"brand": a["brand"], "title": a["title"], "price": price, "old": old, "disc": disc, "eur": eur, "oldEur": old_eur if old else None,
             "c": a["weight"], "k": round(k, 2), "cat": a["category"], "men": bool(a.get("men")), "sale": bool(old), "f": 2}
-    api("/api/idraft", {"key": key, "html": html, "file_id": file_id, "startapp": startapp, "item": item, "srcDate": g["date"],
-                        "chat": recipient, "msg": res["message_id"], "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000),
-                         "gallery": gallery, "source": supplier, "stock": stock, "sourcePrices": [eur, old_eur]})
-    if not photo_loader:
-        api("/api/queue/done", {"group": group})
-    log("draft sent")
+    stored = {"key": key, "html": html, "startapp": startapp, "item": item, "srcDate": g["date"],
+              "chat": recipient, "brand_tag": a["brand_tag"], "ts": int(time.time() * 1000),
+              "gallery": gallery, "source": supplier, "stock": stock, "sourcePrices": [eur, old_eur]}
+    prepared = (stored, caption, kb, attachment, group if not photo_loader else None)
+    if stage is not None:
+        stage(prepared)
+    else:
+        deliver_prepared(prepared)
 
 
 # ---------- публикация ----------
