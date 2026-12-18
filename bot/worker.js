@@ -884,6 +884,19 @@ export default {
     return new Response("ItalBridge bot is running");
   },
   async scheduled(ev, env) {
+    if (ev.cron === "0 4,5 * * *") {
+      const hour = new Date(ev.scheduledTime).getUTCHours();
+      const lag = Date.now() - ev.scheduledTime;
+      if (!Number.isFinite(lag) || lag < -60000 || lag >= 600000 || ![4, 5].includes(hour)) {
+        console.log("Skipping stale morning preparation");
+        return;
+      }
+      const event = hour === 4 ? "euro_clock" : "supplier_prepare";
+      const slot_at = ev.scheduledTime + (hour === 4 ? 58 : 60) * 60000;
+      if (!(await ghDispatch(env, event, { slot_at }))) throw new Error("Morning draft preparation dispatch failed");
+      console.log("Morning draft preparation requested", event);
+      return;
+    }
     // 09:00 and 19:00 Moscow are the only automatic supplier windows.
     if (ev.cron === "0 6 * * *" || ev.cron === "0 16 * * *") {
       const lag = Date.now() - ev.scheduledTime;
