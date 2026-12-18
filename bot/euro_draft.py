@@ -82,30 +82,42 @@ def send():
                                     {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}], [EURO_CATALOG_BUTTON]]}
     if start > time.time():
         time.sleep(max(0, start - time.time()))
+    incomplete = False
     for chat, field in ((OWNER, "msg"), (lana, "manager_msg")):
         if not chat:
-            raise RuntimeError("Missing moderator chat")
-        if draft.get(field) or (field == "manager_msg" and chat == OWNER):
+            incomplete = True
+            print("Morning draft recipient unavailable:", field, flush=True)
             continue
-        if end and not start <= time.time() < end:
-            print("Skipped euro send outside the planned window:", day.isoformat(), field, flush=True)
+        if field == "manager_msg" and chat == OWNER:
             continue
-        receipt = send_once(api, lambda: tg("sendMessage", chat_id=chat, text="Черновик на согласование\n\n" + draft["html"],
-                            parse_mode="HTML"), "greeting:" + key, chat)
-        if str(receipt["chat"]["id"]) != str(chat):
-            raise RuntimeError("Unexpected Telegram recipient")
-        draft[field] = receipt["message_id"]
-        draft["chat"] = OWNER
-        if not api("/api/idraft", draft).get("ok"):
-            raise RuntimeError("Could not save draft")
-    for chat, field in ((OWNER, "msg"), (lana, "manager_msg")):
-        if field in draft and not draft.get(field + "_ready"):
-            tg("editMessageText", chat_id=chat, message_id=draft[field], reply_markup=buttons,
-               text="Черновик на согласование\n\n" + draft["html"], parse_mode="HTML")
-            draft[field + "_ready"] = True
-            if not api("/api/idraft", draft).get("ok"):
-                raise RuntimeError("Could not save delivery receipt")
-            print("Euro draft confirmed:", day.isoformat(), field, flush=True)
+        try:
+            if not draft.get(field):
+                if end and not start <= time.time() < end:
+                    print("Skipped euro send outside the planned window:", day.isoformat(), field, flush=True)
+                    incomplete = True
+                    continue
+                receipt = send_once(api, lambda: tg("sendMessage", chat_id=chat, text="Черновик на согласование\n\n" + draft["html"],
+                                    parse_mode="HTML"), "greeting:" + key, chat)
+                if str(receipt["chat"]["id"]) != str(chat):
+                    raise RuntimeError("Unexpected Telegram recipient")
+                draft[field] = receipt["message_id"]
+                draft["chat"] = OWNER
+                print("Euro draft receipt stored:", day.isoformat(), field, flush=True)
+                if not api("/api/idraft", draft).get("ok"):
+                    raise RuntimeError("Could not save draft")
+            if not draft.get(field + "_ready"):
+                tg("editMessageText", chat_id=chat, message_id=draft[field], reply_markup=buttons,
+                   text="Черновик на согласование\n\n" + draft["html"], parse_mode="HTML")
+                draft[field + "_ready"] = True
+                if not api("/api/idraft", draft).get("ok"):
+                    raise RuntimeError("Could not save approval readiness")
+                print("Euro draft confirmed:", day.isoformat(), field, flush=True)
+        except Exception as error:
+            incomplete = True
+            print("Morning draft incomplete:", field, type(error).__name__, flush=True)
+    if incomplete:
+        raise RuntimeError("Morning draft or reviewer delivery incomplete")
+
 
 
 if __name__ == "__main__":
