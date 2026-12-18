@@ -6,6 +6,7 @@ from unittest.mock import patch
 import collect_suppliers as suppliers
 import delivery
 import instant
+import euro_draft
 
 
 class State:
@@ -85,6 +86,26 @@ class Journal(unittest.TestCase):
         self.assertTrue(recovered["_reused"])
         self.assertEqual(recovered["file_id"], "file")
         self.assertEqual(calls, ["sendPhoto"])
+
+
+class Greeting(unittest.TestCase):
+    def test_owner_unknown_does_not_block_manager_and_is_not_replayed(self):
+        state = State()
+        attempts = []
+        def send(method, **params):
+            if method == "sendMessage":
+                chat = params["chat_id"]
+                attempts.append(chat)
+                if chat == 41:
+                    raise TimeoutError
+                return {"chat": {"id": chat}, "message_id": 42}
+            assert method == "editMessageText" and params["chat_id"] == 42
+        with patch.dict(os.environ, EURO_SEND_FROM="0", EURO_SEND_UNTIL="0"), \
+             patch.multiple(euro_draft, OWNER=41, api=state.request, tg=send, rate_text=lambda day: "fixture"):
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    euro_draft.send()
+        self.assertEqual(attempts, [41, 42])
 
 
 class EarlyCollection(unittest.TestCase):
