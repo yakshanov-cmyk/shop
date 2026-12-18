@@ -210,6 +210,23 @@ def ai(text, photos):
     return None
 
 
+# Explicit supplier wording (Russian, Ukrainian and common English terms).
+# Strip brand tags and URLs; arbitrary names and numeric sizes are not evidence.
+PRODUCT_WORDS = {
+    "сумки": r"сумк\w*|рюкзак\w*|клатч\w*|bags?|handbags?|backpacks?",
+    "обувь": r"взутт\w*|обув\w*|кросс?овк\w*|кросівк\w*|туфл\w*|черевик\w*|ботин\w*|сапог\w*|чобот\w*|лофер\w*|кед\w*|sneakers?|shoes?|boots?|loafers?",
+    "одежда": r"одяг\w*|одежд\w*|пальто|пуховик\w*|куртк\w*|джемпер\w*|с[в]?итер\w*|светер\w*|футболк\w*|брюк\w*|штан\w*|джинс\w*|плать\w*|сукн\w*|юбк\w*|спідниц\w*|сорочк\w*|рубашк\w*|худі|худи|jeans|shirts?|hoodies?|t-shirts?|jackets?|coats?|dresses?",
+    "аксессуары": r"аксессуар\w*|аксесуар\w*|ремін\w*|ремень|ремн\w*|окуляр\w*|очк[иов]+|гаманець|гаманц\w*|кошел\w*|шарф\w*|хуст\w*|прикрас\w*|годинник\w*|wallets?|scarves|belts?|sunglasses",
+    "косметика": r"космет\w*|парфум\w*|парфюм\w*|крем\w*|perfumes?|lipsticks?",
+}
+
+
+def explicit_categories(text):
+    words = re.sub(r"https?://\S+|#\w+", " ", text or "")
+    return {category for category, pattern in PRODUCT_WORDS.items()
+            if re.search(r"\b(?:" + pattern + r")\b", words, re.IGNORECASE)}
+
+
 def fallback(text):
     tag = (re.findall(r"#([A-Za-z][\w&]*)", text) or ["ItalBridge"])[0]
     brand = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", tag)
@@ -244,7 +261,9 @@ def fallback(text):
     )
     titles = {name for pattern, name in title_rules if re.search(pattern, t)}
     title = next(iter(titles)) if len(titles) == 1 else ""
-    return {"brand": brand, "brand_tag": tag, "title": title, "category": cat, "weight": "2" if cat == "обувь" else "05" if cat == "аксессуары" else "1",
+    categories = explicit_categories(text)
+    category = next(iter(categories)) if len(categories) == 1 else None
+    return {"brand": brand, "brand_tag": tag, "title": title, "category": category, "weight": "2" if cat == "обувь" else "05" if cat == "аксессуары" else "1",
             "sized": cat in ("одежда", "обувь"), "size": None, "colors": None, "men": False, "main_photo": 0, "skip": None, "_fallback": True}
 
 
@@ -261,7 +280,7 @@ def build_caption(a, price, old, disc):
     elif a.get("sized"):
         lines.append(f"📏 Размеры — уточняйте у менеджера @{MANAGER}")
     lines += ["", "🇮🇹 Оригинал из Италии · заказ — кнопкой под постом 👇"]
-    tags = [f"#{a['brand_tag']}", f"#{a['category']}"] + (["#мужское"] if a.get("men") else []) + (["#скидки"] if old else []) + [price_tag(price)]
+    tags = [f"#{a['brand_tag']}"] + ([f"#{a['category']}"] if a["category"] else []) + (["#мужское"] if a.get("men") else []) + (["#скидки"] if old else []) + [price_tag(price)]
     lines.append(" ".join(tags))
     return "\n".join(lines)
 
@@ -278,8 +297,16 @@ def clean(a, text):
     if not title or re.fullmatch(r"новинк[аи](?:\s+сезона)?|новый товар|товар|одежда|не определ[её]но|unknown|null|n/a", title, re.I):
         title = fb["title"]
     a["title"] = title[:1].lower() + title[1:] if title[:2].upper() != title[:2] else title
-    if a["category"] not in CATS:
+    categories = explicit_categories(text)
+    category = a["category"]
+    if len(categories) > 1:
+        a["category"] = None
+    elif categories:
         a["category"] = fb["category"]
+    elif not isinstance(category, str) or category.strip().lower() not in CATS:
+        a["category"] = None
+    else:
+        a["category"] = category.strip().lower()
     a["weight"] = str(a.get("weight") or "1").replace("0.5", "05").replace("0,5", "05")
     if a["weight"] not in ("1", "2", "05"):
         a["weight"] = fb["weight"]
@@ -419,6 +446,8 @@ def make_draft(g, photo_loader=None):
         priv.append("⚠️ Анализ фото не завершился. Проверьте название и варианты.")
     if stock["state"] == "review":
         priv.append("⚠️ Статус наличия неясен. Сверьте исходный пост.")
+    if not a["category"]:
+        priv.append("⚠️ Категория не подтверждена. Сверьте тип товара с исходным постом.")
     if not a["title"]:
         priv.append("⚠️ Не определено название товара. Проверьте фото и исходный пост перед согласованием.")
     gallery = draft_media(g)
