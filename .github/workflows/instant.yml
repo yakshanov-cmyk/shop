@@ -74,7 +74,7 @@ jobs:
           if (( now < slot && slot - now <= 2400 )); then
             sleep "$((slot - now))"
           fi
-      - name: Wait for the Cloudflare supplier slot
+      - name: Validate the Cloudflare supplier slot
         if: github.event_name == 'repository_dispatch' && github.event.action == 'supplier_prepare'
         run: |
           day=$(date -u +%F)
@@ -98,10 +98,16 @@ jobs:
             echo "Invalid or expired supplier preparation"
             exit 1
           fi
-          if (( now < target )); then
-            sleep "$((target - now))"
-          fi
+          echo "SUPPLIER_EARLY_PREP=1" >> "$GITHUB_ENV"
+      - name: Collect supplier posts and confirm delivery to reviewers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "ItalBridge bot"
+          git config user.email "bot@users.noreply.github.com"
+          python3 bot/collect_suppliers.py
       - name: Retry pending drafts from the Cloudflare queue
+        if: ${{ !cancelled() && (github.event.action != 'supplier_prepare' || env.SUPPLIER_EARLY_PREP == '1') }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -139,14 +145,6 @@ jobs:
             }
             core.info(`Draft jobs requested: ${groups.size - failed}`);
             if (failed) throw new Error(`Failed to request ${failed} draft job(s)`);
-      - name: Collect supplier posts and confirm delivery to reviewers
-        if: ${{ !cancelled() && (github.event.action != 'supplier_prepare' || success()) }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "ItalBridge bot"
-          git config user.email "bot@users.noreply.github.com"
-          python3 bot/collect_suppliers.py
   euro:
     concurrency:
       group: italbridge-euro-draft
