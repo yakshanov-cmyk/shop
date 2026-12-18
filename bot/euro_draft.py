@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from instant import EURO_CATALOG_BUTTON, MSK, OWNER, api, tg
+from delivery import send_once
 
 
 def official_rate(day):
@@ -89,8 +90,8 @@ def send():
         if end and not start <= time.time() < end:
             print("Skipped euro send outside the planned window:", day.isoformat(), field, flush=True)
             continue
-        receipt = tg("sendMessage", chat_id=chat, text="Черновик на согласование\n\n" + draft["html"],
-                     parse_mode="HTML")
+        receipt = send_once(api, lambda: tg("sendMessage", chat_id=chat, text="Черновик на согласование\n\n" + draft["html"],
+                            parse_mode="HTML"), "greeting:" + key, chat)
         if str(receipt["chat"]["id"]) != str(chat):
             raise RuntimeError("Unexpected Telegram recipient")
         draft[field] = receipt["message_id"]
