@@ -1,6 +1,31 @@
 {
- "updated": "2026-12-16",
+ "updated": "2026-12-18",
  "items": [
+  {
+   "post": 13586,
+   "brand": "Gucci",
+   "title": "",
+   "price": 10200,
+   "old": 51000,
+   "disc": 80,
+   "eur": 90,
+   "oldEur": 450,
+   "c": "1",
+   "k": 94.35,
+   "cat": "одежда",
+   "men": false,
+   "sale": true,
+   "date": "2026-12-18",
+   "img": "img/13586.jpg",
+   "f": 2,
+   "source": "italianshops/19466",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   }
+  },
   {
    "post": 13585,
    "brand": "Balenciaga",
