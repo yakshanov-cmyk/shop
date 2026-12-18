@@ -1,4 +1,6 @@
 """Prepare the daily euro rate for moderator approval."""
+import os
+import time
 import datetime as dt
 import xml.etree.ElementTree as ET
 
@@ -56,13 +58,15 @@ def rate_text(day):
 
 
 def send():
+    start = int(os.environ.get("EURO_SEND_FROM", "0"))
+    end = int(os.environ.get("EURO_SEND_UNTIL", "0"))
     day = dt.datetime.now(MSK).date()
     key = f"eur-{day.isoformat()}"
     draft = api(f"/api/idraft?key={key}")
     if not draft.get("key"):
         if not draft.get("missing"):
             raise RuntimeError("Unexpected draft lookup response")
-        draft = {"key": key, "html": rate_text(day), "srcDate": int(dt.datetime.now().timestamp() * 1000)}
+        draft = {"key": key, "srcDate": int(dt.datetime.now().timestamp() * 1000)}
     if api(f"/api/dec?key={key}"):
         return
     if draft.get("format_version") != 3:
@@ -75,10 +79,15 @@ def send():
     lana = api("/api/state").get("lana")
     buttons = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
                                     {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}], [EURO_CATALOG_BUTTON]]}
+    if start > time.time():
+        time.sleep(max(0, start - time.time()))
     for chat, field in ((OWNER, "msg"), (lana, "manager_msg")):
         if not chat:
             raise RuntimeError("Missing moderator chat")
         if draft.get(field) or (field == "manager_msg" and chat == OWNER):
+            continue
+        if end and not start <= time.time() < end:
+            print("Skipped euro send outside the planned window:", day.isoformat(), field, flush=True)
             continue
         receipt = tg("sendMessage", chat_id=chat, text="Черновик на согласование\n\n" + draft["html"],
                      parse_mode="HTML")
