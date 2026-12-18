@@ -1,0 +1,41 @@
+name: Private ItalBridge preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/owner-preview-once.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.head_commit.message == 'Send requested private ItalBridge preview 2026-12-18' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q pillow requests
+      - name: Send preview to owner only
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          PYTHONPATH=bot python - <<'PY'
+          import datetime as dt
+          from euro_draft import EURO_CATALOG_BUTTON, MSK, OWNER, rate_text, tg
+          now = dt.datetime.now(dt.timezone.utc)
+          if not dt.datetime.fromisoformat('2026-12-18T16:43:00+00:00') <= now < dt.datetime.fromisoformat('2026-12-18T17:10:00+00:00'):
+              raise SystemExit('Preview expired, no message sent')
+          day = dt.datetime.now(MSK).date() + dt.timedelta(days=1)
+          try:
+              body = rate_text(day)
+          except (ValueError, AttributeError, OSError):
+              body = ('Доброе утро! ☕️ Хороших выходных!\n\n'
+                      '💶 <b>Курс для заказов ItalBridge: 1 € = 106,05 ₽</b> (условный пример)\n\n'
+                      'Удачных находок! 🛍️')
+          receipt = tg('sendMessage', chat_id=OWNER, text='🧪 <b>Проверочный пост</b> · только для вас\n\n' + body,
+                       parse_mode='HTML', reply_markup={'inline_keyboard': [[EURO_CATALOG_BUTTON]]})
+          if str(receipt['chat']['id']) != str(OWNER):
+              raise RuntimeError('Unexpected Telegram recipient')
+          print('Private preview accepted by Telegram; no publication controls', flush=True)
+          PY
