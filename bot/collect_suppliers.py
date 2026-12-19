@@ -91,13 +91,15 @@ def prepare_collection(batch, slot=None):
                 if batch["seen"].get(key) == signature:
                     continue
                 batch["posts"].pop(key, None)
+                batch["price_reviews"].pop(key, None)
                 try:
                     draft = api(f"/api/idraft?key={key}")
                     if not draft.get("key") and not draft.get("missing"):
                         raise RuntimeError("Unexpected draft lookup response")
                     staged = []
                     if not draft.get("key"):
-                        make_draft(post, lambda: download_images(urls), stage=staged.append)
+                        make_draft(post, lambda: download_images(urls), stage=staged.append,
+                                   price_review=lambda reason: batch["price_reviews"].__setitem__(key, reason))
                     if staged:
                         media_bytes = lambda item: len(item[3][3]) if item and item[3] else 0
                         if media_bytes(staged[0]) + sum(map(media_bytes, batch["posts"].values())) > 96 * 1024 * 1024:
@@ -155,6 +157,17 @@ def deliver_collection(batch):
               "Новых черновиков на согласование нет.")
     if failures:
         status += " Подборка неполная: не все источники или карточки удалось обработать."
+    reviews = batch["price_reviews"]
+    if reviews:
+        labels = (("multiple_prices", "Несколько разных цен"), ("discount_conflict", "Цены и скидка не сходятся"))
+        for reason, label in labels:
+            keys = sorted(key for key, issue in reviews.items() if issue == reason)
+            if not keys:
+                continue
+            links = ", ".join("https://t.me/" + key.replace(":", "/") for key in keys[:4])
+            extra = f" (+{len(keys) - 4})" if len(keys) > 4 else ""
+            status += f"\n⚠️ {label} ({len(keys)}), нужны уточнения: {links}{extra}."
+        print(f"Supplier price reviews: {len(reviews)}", flush=True)
     text = "ItalBridge · Проверка поставщиков завершена. " + status
     for role, chat in (("owner", OWNER), ("manager", lana)):
         if not chat or (role == "manager" and chat == OWNER):
@@ -162,9 +175,9 @@ def deliver_collection(batch):
         try:
             slot = os.environ.get("SUPPLIER_SLOT_AT")
             if slot:
-                sent = send_once(api, lambda: tg("sendMessage", chat_id=chat, text=text), "supplier-summary:" + slot, chat)
+                sent = send_once(api, lambda: tg("sendMessage", chat_id=chat, text=text, disable_web_page_preview=True), "supplier-summary:" + slot, chat)
             else:
-                sent = tg("sendMessage", chat_id=chat, text=text)
+                sent = tg("sendMessage", chat_id=chat, text=text, disable_web_page_preview=True)
             if str(sent["chat"]["id"]) != str(chat) or not sent.get("message_id"):
                 raise RuntimeError("Unexpected Telegram receipt")
             if sent.get("_reused"):
@@ -179,7 +192,7 @@ def deliver_collection(batch):
 
 
 def collect():
-    batch = {"posts": {}, "seen": {}, "failed": set(), "failed_items": set()}
+    batch = {"posts": {}, "seen": {}, "failed": set(), "failed_items": set(), "price_reviews": {}}
     raw_slot = os.environ.get("SUPPLIER_SLOT_AT")
     if raw_slot and os.environ.get("SUPPLIER_EARLY_PREP") == "1":
         slot = int(raw_slot) / 1000  # Workflow validates and normalizes it first.
