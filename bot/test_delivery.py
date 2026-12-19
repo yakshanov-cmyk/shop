@@ -125,7 +125,7 @@ class EarlyCollection(unittest.TestCase):
                 yield {"srcMsg": 1, "text": "old" if clock[0] < slot - 200 else "new"}, []
             else:
                 raise ConnectionError
-        def prepare(post, loader, *, stage):
+        def prepare(post, loader, *, stage, price_review):
             stages.append((clock[0], post["text"]))
             stage(({"key": "source:1", "chat": 41}, post["text"], {}, None, None))
         def deliver(draft):
