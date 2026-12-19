@@ -138,32 +138,63 @@ def _money_value(token):
     return amount if 5 <= amount < 100000 else None
 
 
-def parse_prices(text):
+_PRICE_TOKEN = re.compile(_AMOUNT + r"\s*" + _EURO, re.I)
+_PERCENT_TOKEN = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*%")
+_OLD_LABEL = re.compile(r"\b(?:было|було|старая\s+цена|стара\s+ціна|was|old\s+price)\b", re.I)
+_NEW_LABEL = re.compile(r"\b(?:стало|тепер|теперь|новая\s+цена|нова\s+ціна|now|new\s+price)\b", re.I)
+_PRICE_REASONS = {
+    "multiple_prices": "несколько цен, неясно к каким вариантам они относятся",
+    "discount_conflict": "цены и скидка не сходятся или скидка записана неоднозначно",
+}
+
+
+def _valid_discount(original, current, percentages):
+    return (original is not None and current is not None and original > current
+            and len(percentages) <= 1
+            and all(0 < pct < 100 and abs(current - original * (100 - pct) / 100) <= 1
+                    for pct in percentages))
+
+
+def inspect_prices(text):
+    """Return (current, old, reason). Never flatten different variant prices."""
     t = text or ""
-    m = _DISCOUNT.search(t)
-    if m:
+    matches = list(_PRICE_TOKEN.finditer(t))
+    values = [_money_value(m[1]) for m in matches]
+    percentages = {float(m[1].replace(",", ".")) for m in _PERCENT_TOKEN.finditer(t)}
+    equations = list(_DISCOUNT.finditer(t))
+    if equations:
+        if len(equations) != 1:
+            return None, None, "multiple_prices"
+        m = equations[0]
+        if any(not (m.start() <= x.start() < m.end()) for x in matches):
+            return None, None, "multiple_prices"
         original, current = _money_value(m[1]), _money_value(m[3])
-        if original is None or current is None or original <= current:
-            return None, None
-        if m[2] is not None:
-            percentage = int(m[2])
-            # Allow euro rounding, not a contradiction between the three fields.
-            if not 0 < percentage < 100 or abs(current - original * (100 - percentage) / 100) > 1:
-                return None, None
-        return current, original
-    # A broken explicit equation must not silently become a plain price.
-    if re.search(r"[-–−]\s*(?:\d+\s*)?%\s*=", t):
-        return None, None
-    m = re.search(r"✅\s*" + _AMOUNT + r"\s*" + _EURO, t, re.I)
-    if m:
-        return _money_value(m[1]), None
-    vals = [value for x in re.findall(_AMOUNT + r"\s*" + _EURO, t, re.I)
-            if (value := _money_value(x)) is not None]
-    if not vals:
-        return None, None
-    if len(vals) >= 2 and vals[0] > vals[-1] and re.search(r"(→|->|замість|вместо|було|было|старая|стара|знижк|скидк|sale|%)", t, re.I):
-        return vals[-1], vals[0]
-    return vals[-1], None
+        if _valid_discount(original, current, percentages):
+            return current, original, None
+        return None, None, "discount_conflict"
+    # A broken equation must not silently become a plain price.
+    if re.search(r"[-–−]\s*(?:\d+[.,]?\d*\s*)?%\s*=", t):
+        return None, None, "discount_conflict"
+    if not values or all(v is None for v in values):
+        return None, None, None
+    if None in values:
+        return None, None, "multiple_prices"
+    if len(set(values)) == 1:
+        return values[0], None, None
+    if len(values) == 2:
+        first, second = matches
+        before, between = t[:first.start()], t[first.end():second.start()]
+        if re.fullmatch(r"\s*(?:→|->|➡️?)\s*", between) or (
+            _OLD_LABEL.search(before) and _NEW_LABEL.search(between)
+        ):
+            if _valid_discount(values[0], values[1], percentages):
+                return values[1], values[0], None
+            return None, None, "discount_conflict"
+    return None, None, "multiple_prices"
+
+
+def parse_prices(text):
+    return inspect_prices(text)[:2]
 
 
 def kurs():
@@ -434,7 +465,7 @@ def deliver_prepared(prepared):
     return data
 
 
-def make_draft(g, photo_loader=None, *, stage=None):
+def make_draft(g, photo_loader=None, *, stage=None, price_review=None):
     group = g["group"]
     # Старые записи очереди не содержат recipient: оставляем прежний адресат.
     recipient = g.get("recipient")
@@ -455,12 +486,20 @@ def make_draft(g, photo_loader=None, *, stage=None):
         tg("sendMessage", chat_id=recipient, text=f"⏭ Пропущено (посту больше 2 суток): {src_line}", disable_web_page_preview=True)
         api("/api/queue/done", {"group": group}); return
     text = g.get("text") or ""
-    eur, old_eur = parse_prices(text)
+    eur, old_eur, price_issue = inspect_prices(text)
     stock = inspect_stock(text)
     supplier = source_key(g.get("src"), g.get("srcMsg"))
     if stock["state"] == "sold":
         if not photo_loader:
             tg("sendMessage", chat_id=recipient, text="❌ Продано. Черновик для публикации не создан.\n" + src_line, disable_web_page_preview=True)
+            api("/api/queue/done", {"group": group})
+        return
+    if price_issue:
+        if price_review is not None:
+            price_review(price_issue)
+        if not photo_loader:
+            tg("sendMessage", chat_id=recipient, text=f"⚠️ Нужна проверка цены: {_PRICE_REASONS[price_issue]}. {src_line}",
+               disable_web_page_preview=True)
             api("/api/queue/done", {"group": group})
         return
     media = draft_media(g)
