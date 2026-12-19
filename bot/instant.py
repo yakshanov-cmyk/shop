@@ -114,20 +114,51 @@ def msk(ms):
 
 
 # ---------- цены ----------
-NUM = r"(\d{1,5}(?:[.,]\d{1,2})?)"
+# Money tokens may group thousands with a dot, comma, or a space.
+# A final separator with one or two digits is decimal; three digits mean
+# thousands. Never recover a suffix from a malformed number.
+_AMOUNT = (r"(?<![\d.,])"
+           r"((?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?"
+           r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?"
+           r"|\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?"
+           r"|\d{1,5}(?:[.,]\d{1,2})?))"
+           r"(?![\d.,])")
+_EURO = r"(?:€|евро\b|eur\b)"
+_DISCOUNT = re.compile(_AMOUNT + r"\s*(?:" + _EURO + r")?\s*[-–−]\s*(\d{1,3})?\s*%\s*=\s*" + _AMOUNT + r"\s*" + _EURO, re.I)
+
+
+def _money_value(token):
+    token = re.sub(r"[ \u00a0\u202f]", "", token)
+    decimal = re.search(r"[.,](\d{1,2})$", token)
+    if decimal:
+        whole = re.sub(r"[.,]", "", token[:decimal.start()])
+        amount = float(whole + "." + decimal.group(1))
+    else:
+        amount = float(re.sub(r"[.,]", "", token))
+    return amount if 5 <= amount < 100000 else None
 
 
 def parse_prices(text):
-    t = text.replace(" ", " ").replace("€ ", "€").replace(" €", "€")
-    m = re.search(NUM + r"€?\s*[-–]\s*(?:\d{1,2}\s*)?%\s*=\s*" + NUM + r"\s*€", t)
+    t = text or ""
+    m = _DISCOUNT.search(t)
     if m:
-        a, b = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
-        return (b, a) if a > b else (b, None)
-    m = re.search(r"✅\s*" + NUM + r"\s*€", t)
+        original, current = _money_value(m[1]), _money_value(m[3])
+        if original is None or current is None or original <= current:
+            return None, None
+        if m[2] is not None:
+            percentage = int(m[2])
+            # Allow euro rounding, not a contradiction between the three fields.
+            if not 0 < percentage < 100 or abs(current - original * (100 - percentage) / 100) > 1:
+                return None, None
+        return current, original
+    # A broken explicit equation must not silently become a plain price.
+    if re.search(r"[-–−]\s*(?:\d+\s*)?%\s*=", t):
+        return None, None
+    m = re.search(r"✅\s*" + _AMOUNT + r"\s*" + _EURO, t, re.I)
     if m:
-        return float(m.group(1).replace(",", ".")), None
-    vals = [float(x.replace(",", ".")) for x in re.findall(NUM + r"\s*(?:€|евро|eur\b)", t, re.I)]
-    vals = [v for v in vals if v >= 5]
+        return _money_value(m[1]), None
+    vals = [value for x in re.findall(_AMOUNT + r"\s*" + _EURO, t, re.I)
+            if (value := _money_value(x)) is not None]
     if not vals:
         return None, None
     if len(vals) >= 2 and vals[0] > vals[-1] and re.search(r"(→|->|замість|вместо|було|было|старая|стара|знижк|скидк|sale|%)", t, re.I):
