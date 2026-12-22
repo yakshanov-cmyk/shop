@@ -2,6 +2,41 @@
  "updated": "2026-12-22",
  "items": [
   {
+   "post": 13608,
+   "brand": "Le Silla",
+   "title": "",
+   "price": 33700,
+   "old": null,
+   "disc": null,
+   "eur": 300,
+   "oldEur": null,
+   "c": "1",
+   "k": 93.52,
+   "cat": null,
+   "men": false,
+   "sale": false,
+   "date": "2026-12-22",
+   "img": "img/13608.jpg",
+   "f": 2,
+   "source": "italianshops/19543",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13608_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13608_2.jpg"
+    }
+   ]
+  },
+  {
    "post": 13606,
    "brand": "Le Silla",
    "title": "",
