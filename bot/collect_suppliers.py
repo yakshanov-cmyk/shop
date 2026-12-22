@@ -130,25 +130,33 @@ def deliver_collection(batch):
         if not supplier_slot_open():
             print("Supplier slot closed; remaining posts stay for next window", flush=True)
             return
+        stage = "owner_lookup"
         try:
             draft = api(f"/api/idraft?key={key}")
             if not draft.get("key") and prepared:
                 if not draft.get("missing"):
                     raise RuntimeError("Unexpected draft lookup response")
+                stage = "owner_delivery"
                 draft = deliver_prepared(prepared)
                 created += not draft.get("_reused")
+                print(f"Supplier owner card {'receipt recovered' if draft.get('_reused') else 'accepted'}: {key}", flush=True)
             if draft.get("chat") == OWNER and lana and lana != OWNER and not draft.get("supplier_copy"):
+                stage = "manager_decision"
                 decision = api(f"/api/dec?key={key}")
                 if decision:
+                    print(f"Supplier manager copy skipped; existing decision: {key}", flush=True)
                     continue
                 markup = {"inline_keyboard": [[{"text": "✅ Опубликовать", "callback_data": f"ipub:{key}"},
                                                {"text": "❌ Отклонить", "callback_data": f"irej:{key}"}]]}
+                stage = "manager_copy"
                 copy = send_once(api, lambda: tg("copyMessage", chat_id=lana, from_chat_id=OWNER,
                                  message_id=draft["msg"], reply_markup=markup), "reviewer-copy:" + key, lana)
+                stage = "manager_receipt_store"
                 if not api("/api/idraft", {**draft, "supplier_copy": copy["message_id"]}).get("ok"):
                     raise RuntimeError("Could not save supplier reviewer copy")
+                print(f"Supplier manager card {'receipt recovered' if copy.get('_reused') else 'accepted'}: {key}", flush=True)
         except Exception as error:
-            print(f"Supplier card incomplete: {type(error).__name__}", flush=True)
+            print(f"Supplier card incomplete: {type(error).__name__}; source={key}; stage={stage}", flush=True)
             failures += 1
     if not supplier_slot_open():
         print("Supplier slot closed before summary", flush=True)
