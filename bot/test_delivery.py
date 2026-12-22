@@ -1,5 +1,7 @@
 """Offline regression tests for early preparation and private delivery recovery."""
 import os
+import io
+from contextlib import redirect_stdout
 import unittest
 from unittest.mock import patch
 
@@ -153,6 +155,51 @@ class EarlyCollection(unittest.TestCase):
              patch("time.time", return_value=slot+301), patch.object(suppliers,"tg") as send:
             suppliers.collect()
         send.assert_not_called()
+
+
+
+class RecipientDiagnostics(unittest.TestCase):
+    def test_receipt_labels_and_failure_stage_without_resend(self):
+        state = State()
+        key = "italianshops:123"
+        batch = {"posts": {key: ("prepared",)}, "failed": set(), "failed_items": set(), "price_reviews": {}}
+        copied = []
+        def owner_delivery(prepared):
+            d = {"key": key, "chat": 41, "msg": 100}
+            state.data[key] = d
+            return d
+        def telegram(method, **params):
+            if method == "copyMessage":
+                copied.append(True)
+                raise ConnectionError
+            return {"chat": {"id": params["chat_id"]}, "message_id": 121}
+        out = io.StringIO()
+        with patch.dict(os.environ, SUPPLIER_SLOT_AT=""), patch.multiple(
+                suppliers, OWNER=41, api=state.request, tg=telegram, deliver_prepared=owner_delivery), redirect_stdout(out):
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    suppliers.deliver_collection(batch)
+        text = out.getvalue()
+        self.assertIn("Supplier owner card accepted: " + key, text)
+        self.assertIn("Supplier card incomplete: ConnectionError; source=" + key + "; stage=manager_copy", text)
+        self.assertIn("Supplier card incomplete: RuntimeError; source=" + key + "; stage=manager_copy", text)
+        self.assertEqual(len(copied), 1)
+        self.assertNotIn("Supplier manager card accepted", text)
+
+    def test_manager_card_receipt_logged_separately(self):
+        state = State()
+        key = "italianshops:124"
+        state.data[key] = {"key": key, "chat": 41, "msg": 101}
+        batch = {"posts": {key: None}, "failed": set(), "failed_items": set(), "price_reviews": {}}
+        def telegram(method, **params):
+            return {"chat": {"id": params["chat_id"]}, "message_id": 123}
+        out = io.StringIO()
+        with patch.dict(os.environ, SUPPLIER_SLOT_AT=""), patch.multiple(
+                suppliers, OWNER=41, api=state.request, tg=telegram), redirect_stdout(out):
+            suppliers.deliver_collection(batch)
+        self.assertEqual(state.data[key]["supplier_copy"], 123)
+        self.assertIn("Supplier manager card accepted: " + key, out.getvalue())
+        self.assertNotIn("Supplier owner card accepted:", out.getvalue())
 
 
 if __name__ == "__main__":
