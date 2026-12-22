@@ -2,6 +2,41 @@
  "updated": "2026-12-22",
  "items": [
   {
+   "post": 13600,
+   "brand": "Le Silla",
+   "title": "",
+   "price": 35100,
+   "old": 70100,
+   "disc": 50,
+   "eur": 312,
+   "oldEur": 624,
+   "c": "1",
+   "k": 93.52,
+   "cat": null,
+   "men": false,
+   "sale": true,
+   "date": "2026-12-22",
+   "img": "img/13600.jpg",
+   "f": 2,
+   "source": "italianshops/19511",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13600_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13600_2.jpg"
+    }
+   ]
+  },
+  {
    "post": 13598,
    "brand": "Loro Piana",
    "title": "",
