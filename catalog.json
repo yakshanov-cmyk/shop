@@ -1,6 +1,53 @@
 {
- "updated": "2026-12-22",
+ "updated": "2026-12-23",
  "items": [
+  {
+   "post": 13619,
+   "brand": "CPCompany",
+   "title": "",
+   "price": 26600,
+   "old": null,
+   "disc": null,
+   "eur": 238,
+   "oldEur": null,
+   "c": "1",
+   "k": 93.04,
+   "cat": null,
+   "men": true,
+   "sale": false,
+   "date": "2026-12-23",
+   "img": "img/13619.jpg",
+   "f": 2,
+   "source": "italianshopsman/7476",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13619_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13619_2.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13619_3.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13619_4.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13619_5.jpg"
+    }
+   ]
+  },
   {
    "post": 13617,
    "brand": "Le Silla",
