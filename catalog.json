@@ -2,6 +2,49 @@
  "updated": "2026-12-23",
  "items": [
   {
+   "post": 13620,
+   "brand": "CPCompany",
+   "title": "",
+   "price": 22200,
+   "old": null,
+   "disc": null,
+   "eur": 198,
+   "oldEur": null,
+   "c": "1",
+   "k": 93.04,
+   "cat": null,
+   "men": true,
+   "sale": false,
+   "date": "2026-12-23",
+   "img": "img/13620.jpg",
+   "f": 2,
+   "source": "italianshopsman/7472",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13620_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13620_2.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13620_3.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13620_4.jpg"
+    }
+   ]
+  },
+  {
    "post": 13619,
    "brand": "CPCompany",
    "title": "",
