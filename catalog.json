@@ -1,6 +1,41 @@
 {
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "items": [
+  {
+   "post": 13623,
+   "brand": "Louis Vuitton",
+   "title": "",
+   "price": 38900,
+   "old": null,
+   "disc": null,
+   "eur": 350,
+   "oldEur": null,
+   "c": "1",
+   "k": 92.41,
+   "cat": "косметика",
+   "men": false,
+   "sale": false,
+   "date": "2026-12-24",
+   "img": "img/13623.jpg",
+   "f": 2,
+   "source": "italianshops/19577",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13623_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13623_2.jpg"
+    }
+   ]
+  },
   {
    "post": 13621,
    "brand": "Balenciaga",
