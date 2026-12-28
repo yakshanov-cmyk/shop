@@ -2,6 +2,31 @@
  "updated": "2026-12-28",
  "items": [
   {
+   "post": 13639,
+   "brand": "Versace",
+   "title": "",
+   "price": 58300,
+   "old": 242900,
+   "disc": 76,
+   "eur": 528,
+   "oldEur": 2200,
+   "c": "1",
+   "k": 91.98,
+   "cat": null,
+   "men": false,
+   "sale": true,
+   "date": "2026-12-28",
+   "img": "img/13639.jpg",
+   "f": 2,
+   "source": "italianshops/19618",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   }
+  },
+  {
    "post": 13638,
    "brand": "Versace",
    "title": "",
