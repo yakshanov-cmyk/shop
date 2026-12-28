@@ -1,6 +1,31 @@
 {
- "updated": "2026-12-25",
+ "updated": "2026-12-28",
  "items": [
+  {
+   "post": 13628,
+   "brand": "Versace",
+   "title": "",
+   "price": 17900,
+   "old": 59700,
+   "disc": 70,
+   "eur": 162,
+   "oldEur": 540,
+   "c": "1",
+   "k": 91.98,
+   "cat": null,
+   "men": true,
+   "sale": true,
+   "date": "2026-12-28",
+   "img": "img/13628.jpg",
+   "f": 2,
+   "source": "italianshopsman/7503",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   }
+  },
   {
    "post": 13625,
    "brand": "Le Silla",
