@@ -2,6 +2,33 @@
  "updated": "2026-12-28",
  "items": [
   {
+   "post": 13641,
+   "brand": "Golden Goose",
+   "title": "",
+   "price": 42500,
+   "old": 60800,
+   "disc": 30,
+   "eur": 385,
+   "oldEur": 550,
+   "c": "1",
+   "k": 91.98,
+   "cat": null,
+   "men": false,
+   "sale": true,
+   "date": "2026-12-28",
+   "img": "img/13641.jpg",
+   "f": 2,
+   "source": "italianshops/19591",
+   "stock": {
+    "state": "unknown",
+    "sizes": [
+     "39, 40, 41"
+    ],
+    "sold": [],
+    "colors": null
+   }
+  },
+  {
    "post": 13639,
    "brand": "Versace",
    "title": "",
