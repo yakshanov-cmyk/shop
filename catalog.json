@@ -1,6 +1,41 @@
 {
- "updated": "2026-12-28",
+ "updated": "2026-12-29",
  "items": [
+  {
+   "post": 13647,
+   "brand": "Boss",
+   "title": "",
+   "price": 2300,
+   "old": null,
+   "disc": null,
+   "eur": 20,
+   "oldEur": null,
+   "c": "1",
+   "k": 92.05,
+   "cat": null,
+   "men": true,
+   "sale": false,
+   "date": "2026-12-29",
+   "img": "img/13647.jpg",
+   "f": 2,
+   "source": "italianshopsman/7514",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13647_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13647_2.jpg"
+    }
+   ]
+  },
   {
    "post": 13643,
    "brand": "Versace",
