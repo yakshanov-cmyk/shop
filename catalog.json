@@ -2,6 +2,41 @@
  "updated": "2026-12-29",
  "items": [
   {
+   "post": 13646,
+   "brand": "Boss",
+   "title": "футболка",
+   "price": 4500,
+   "old": null,
+   "disc": null,
+   "eur": 40,
+   "oldEur": null,
+   "c": "1",
+   "k": 92.05,
+   "cat": "одежда",
+   "men": true,
+   "sale": false,
+   "date": "2026-12-29",
+   "img": "img/13646.jpg",
+   "f": 2,
+   "source": "italianshopsman/7512",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13646_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13646_2.jpg"
+    }
+   ]
+  },
+  {
    "post": 13647,
    "brand": "Boss",
    "title": "",
