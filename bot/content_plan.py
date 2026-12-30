@@ -254,14 +254,32 @@ def publish(api,tg,send_once,entry,day,owner,channel,now,enabled=False):
     return 'published'
 
 
+def preview(api,tg,send_once,data,owner,now,writer=generate,make_cover=cover):
+    """Manual private sample, independent of all approval and publishing state."""
+    candidates=[d for d in sorted(data) if d>=now.date().isoformat() and not poll_for(data[d])]
+    if not candidates: return 'no upcoming preview entry'
+    day=candidates[0]; entry=data[day]
+    text,reserve=writer(entry)
+    if not safe_text(text): raise ValueError('preview failed editorial guard')
+    prefix=f'🧪 ТЕСТ ItalBridge — пример черновика на {day} {entry["time"]} МСК\n'
+    if reserve: prefix+='Резервный текст: проверьте формулировки.\n'
+    caption=prefix+'\n'+html.escape(text,quote=False)+'\n\nТолько предпросмотр. В канал ничего не опубликовано.'
+    receipt=send_once(api,lambda:tg('sendPhoto',files={'photo':('cover.jpg',make_cover(entry),'image/jpeg')},chat_id=owner,caption=caption,parse_mode='HTML'),
+                      'plan-preview:'+now.date().isoformat(),owner,'photo')
+    return 'preview already delivered' if receipt.get('_reused') else 'private preview delivered'
+
+
 def main():
     if os.environ.get('ITALBRIDGE_PLAN_ENABLED')!='true':
         return print('Editorial calendar disabled')
     from instant import OWNER, CHANNEL, api, tg
     from delivery import send_once
     data=load_plan(os.environ['ITALBRIDGE_PLAN_B64']); now=now_msk(); day=now.date().isoformat()
-    if day not in data: return print('No date in calendar')
     mode=sys.argv[1]
+    if mode=='preview':
+        if os.environ.get('ITALBRIDGE_PLAN_PUBLICATION')!='false': return print('Preview requires publications disabled')
+        return print(preview(api,tg,send_once,data,OWNER,now))
+    if day not in data: return print('No date in calendar')
     if mode=='publish': result=publish(api,tg,send_once,data[day],day,OWNER,CHANNEL,now,os.environ.get('ITALBRIDGE_PLAN_PUBLICATION')=='true')
     elif mode=='revise':
         payload=json.loads(os.environ.get('PLAN_PAYLOAD','{}'))

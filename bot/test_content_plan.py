@@ -1,5 +1,5 @@
 import base64, datetime as dt, gzip, json, unittest, io
-from content_plan import (MSK, load_plan, prepare, publish, draft_key, root_key, fingerprint, safe_text, cover, fallback)
+from content_plan import (MSK, load_plan, prepare, publish, draft_key, root_key, fingerprint, safe_text, cover, fallback, preview)
 from delivery import send_once
 
 OWNER=123; CHANNEL=-456; DAY='2027-01-04'
@@ -30,6 +30,18 @@ class Mock:
     def photos(self,chat):return [kw for met,kw in self.sends if met=='sendPhoto' and kw['chat_id']==chat]
 
 class CalendarTests(unittest.TestCase):
+    def test_private_preview_one_only_no_review_or_public_state(self):
+        m=Mock(); data={DAY:{**ENTRY,'format':'Пост'}}
+        earlier=now(10,day='2026-12-30')
+        invoke=lambda:preview(m.api,m.tg,send_once,data,OWNER,earlier,lambda e:(TEXT,False),lambda e:io.BytesIO(b'image'))
+        self.assertEqual(invoke(),'private preview delivered')
+        self.assertEqual(invoke(),'preview already delivered')
+        self.assertEqual(len(m.photos(OWNER)),1)
+        self.assertEqual(len(m.photos(CHANNEL)),0)
+        self.assertNotIn(root_key(DAY),m.db)
+        self.assertNotIn('reply_markup',m.photos(OWNER)[0])
+        self.assertIn('ТЕСТ',m.photos(OWNER)[0]['caption'])
+
     def test_calendar_format_and_guard(self):
         data={}
         for i in range(365):
