@@ -2,6 +2,45 @@
  "updated": "2026-12-30",
  "items": [
   {
+   "post": 13652,
+   "brand": "Gucci",
+   "title": "",
+   "price": 18800,
+   "old": null,
+   "disc": null,
+   "eur": 170,
+   "oldEur": null,
+   "c": "1",
+   "k": 92.02,
+   "cat": null,
+   "men": true,
+   "sale": false,
+   "date": "2026-12-30",
+   "img": "img/13652.jpg",
+   "f": 2,
+   "source": "italianshopsman/7522",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13652_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13652_2.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13652_3.jpg"
+    }
+   ]
+  },
+  {
    "post": 13653,
    "brand": "Boss",
    "title": "",
