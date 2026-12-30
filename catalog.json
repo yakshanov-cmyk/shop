@@ -132,7 +132,9 @@
    "source": "italianshops/19690",
    "stock": {
     "state": "unknown",
-    "sizes": [],
+    "sizes": [
+     "35,5, 40,5, 41"
+    ],
     "sold": [],
     "colors": null
    },
@@ -171,7 +173,9 @@
    "source": "italianshops/19693",
    "stock": {
     "state": "unknown",
-    "sizes": [],
+    "sizes": [
+     "35,5, 39"
+    ],
     "sold": [],
     "colors": null
    },
