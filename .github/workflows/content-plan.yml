@@ -1,0 +1,69 @@
+name: editorial-calendar
+on:
+  pull_request:
+    paths: ['bot/content_plan.py', 'bot/test_content_plan.py', 'bot/test-content-plan.mjs', 'bot/worker.js', '.github/workflows/content-plan.yml']
+  schedule:
+    # 11:00 MSK draft; 11:15 recovery only (send journal suppresses duplicates).
+    - cron: '0,15 8 * * *'
+    # 12:00 MSK weekend public slot, 18:00 MSK weekday slot. Recovery at +10 min.
+    - cron: '0,10 9 * * 0,6'
+    - cron: '0,10 15 * * 1-5'
+  repository_dispatch:
+    types: [plan_revision]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Offline tests only; no live sends'
+        required: true
+        default: test
+        type: choice
+        options: [test]
+permissions:
+  contents: read
+concurrency:
+  group: italbridge-editorial-calendar-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && 'test' || 'live' }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q pillow
+      - run: python3 -m unittest discover -s bot -p test_content_plan.py -v
+      - run: node --test bot/test-content-plan.mjs
+  live:
+    needs: test
+    if: github.ref == 'refs/heads/main' && vars.ITALBRIDGE_PLAN_ENABLED == 'true' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch')
+    permissions:
+      contents: read
+      models: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q pillow requests
+      - name: Prepare or publish only the current calendar entry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          ITALBRIDGE_PLAN_ENABLED: ${{ vars.ITALBRIDGE_PLAN_ENABLED }}
+          ITALBRIDGE_PLAN_PUBLICATION: ${{ vars.ITALBRIDGE_PLAN_PUBLICATION }}
+          ITALBRIDGE_PLAN_B64: ${{ secrets.ITALBRIDGE_PLAN_B64 }}
+          PLAN_PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          if [[ "$EVENT" == repository_dispatch ]]; then
+            python3 bot/content_plan.py revise
+          elif [[ "$CRON" == '0,15 8 * * *' ]]; then
+            python3 bot/content_plan.py draft
+          elif [[ "$CRON" == '0,10 9 * * 0,6' || "$CRON" == '0,10 15 * * 1-5' ]]; then
+            python3 bot/content_plan.py publish
+          else
+            echo 'Unexpected editorial trigger'; exit 1
+          fi

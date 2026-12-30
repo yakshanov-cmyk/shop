@@ -578,9 +578,39 @@ async function onCallback(env, q) {
   if (!(await isAdmin(env, from.id))) return answer("Недоступно");
   const name = from.first_name || from.username || "админ";
 
+  // Calendar posts are separate from supplier drafts. Only the owner may
+  // approve the exact current revision. Never dispatch the legacy publisher.
+  const plan = data.match(/^plan:(approve|revise|skip):(2027-\d{2}-\d{2}):([1-8])$/);
+  if (plan) {
+    const owner=Number(env.OWNER_ID), day=plan[2], rev=Number(plan[3]);
+    if (Number(from.id)!==owner || msg?.chat?.type!=="private" || Number(msg.chat.id)!==owner) return answer("Только владелец проекта",true);
+    const mskNow=new Date(Date.now()+3*3600e3);
+    if (day!==mskNow.toISOString().slice(0,10)) return answer("День черновика уже прошел",true);
+    const current=await kvGet(env,"idraft:plan-current-"+day);
+    const key=`plan-${day}-v${rev}`, draft=await kvGet(env,"idraft:"+key);
+    if (!current?.ready || current.owner!==owner || current.revision!==rev || current.msg!==msg.message_id ||
+        !draft?.hash || draft.hash!==current.hash || draft.msg!==msg.message_id || draft.chat!==owner || draft.revision!==rev)
+      return answer("Неактуальная версия черновика",true);
+    if (mskNow.toISOString().slice(11,16)>=current.publication) return answer("Время согласования истекло",true);
+    const decisionKey="dec:"+key, prev=await kvGet(env,decisionKey,{});
+    if (prev.published) return answer("Уже опубликовано");
+    if (prev.d) return answer("Решение по этой версии уже принято",true);
+    const d={approve:"plan_approved",revise:"plan_revision",skip:"plan_skip"}[plan[1]];
+    if (plan[1]==="revise" && rev>=8) return answer("Лимит правок на сегодня",true);
+    await kvPut(env,decisionKey,{d,instant:false,approved_by:owner,hash:draft.hash,msg:draft.msg,ts:Date.now()},{expirationTtl:30*86400});
+    let label=plan[1]==="approve" ? `✅ Согласовано на ${current.publication} МСК` : plan[1]==="skip" ? "⏭ Пропущено" : "✏️ Новый вариант запрошен";
+    if (plan[1]==="revise") {
+      const requested=await ghDispatch(env,"plan_revision",{day,revision:rev});
+      if (!requested) label="⚠️ Запрос правки сохранен, запуск не подтвержден";
+    }
+    await tg(env,"editMessageReplyMarkup",{chat_id:owner,message_id:msg.message_id,reply_markup:{inline_keyboard:[[{text:label,callback_data:"noop"}]]}});
+    return answer(label);
+  }
+
   // мгновенные черновики (из пересылки): ✅ — публикуем сразу
   const im = data.match(/^(ipub|irej):(.+)$/);
   if (im) {
+    if (im[2].startsWith("plan-")) return answer("Используйте кнопки календарного черновика",true);
     const key = "dec:" + im[2];
     const prev = await kvGet(env, key, {});
     if (prev.published) return answer("Уже опубликовано");
@@ -606,6 +636,7 @@ async function onCallback(env, q) {
   // черновики постов
   const dm = data.match(/^(pub|rej):(.+)$/);
   if (dm) {
+    if (dm[2].startsWith("plan-")) return answer("Используйте кнопки календарного черновика",true);
     const key = "dec:" + dm[2];
     const prev = await kvGet(env, key, {});
     if (prev.published) return answer("Уже опубликовано");
