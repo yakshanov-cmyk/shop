@@ -7,6 +7,9 @@ import requests
 CHANNELS = frozenset(("italianshops", "italianshopsman"))
 SOLD_WORD = r"(?:продан[оаыі]?|розпродано|распродано|sold(?:\s*out)?)"
 SIZE_WORD = r"(?:размер(?:ы|ах)?|розм[іи]р(?:и|ах)?|sizes?|р-р)"
+# A marked list may be introduced by availability/last-size wording, not just "Размеры:".
+SIZE_STATUS = r"(?:останні|останній|остання|последние|последний|последняя|доступні|доступний|доступна|доступные|доступный|доступная|залишилися|залишились|залишився|залишилась|остались|остался|осталась|в\\s+наличии|[ув]\\s+наявності|last|remaining|available)"
+ALERT_PREFIX = re.compile(r"^(?:(?:#\\w+|терміново|терминово|срочно|urgent|[!‼❗⚠]+)\\s*)+", re.I)
 SIZE_ATOM = r"(?:[2-9]?X{0,4}[SL]|M|[2-9]\d(?:[.,]5)?|ONE\s+SIZE)"
 COLOR = r"(?:ч[её]рн\w*|бел\w*|біл\w*|син\w*|сер\w*|сір\w*|зел[её]н\w*|зелен\w*|красн\w*|червон\w*|беж\w*|коричнев\w*|розов\w*|black|white|navy|blue|gray|grey|beige|brown|green|red|pink)"
 COLOR_ALIASES = (
@@ -97,7 +100,7 @@ def read_source(key):
 
 
 def normalize_sizes(part):
-    raw = re.sub(r"\b(?:только|залишився|залишились|остался|остались|есть|в наличии|у наявності|р-р|EU|IT|UK|US)\b", "", part, flags=re.I)
+    raw = re.sub(rf"\b(?:только|лише|тільки|есть|є|р-р|EU|IT|UK|US|{SIZE_STATUS})\b", "", part, flags=re.I)
     raw = raw.strip(" :-—–.()[]")
     sep = r"(?:\s*(?:[,/|–—-]|\bи\b|\bта\b)\s*|\s+)"
     if not re.fullmatch(rf"{SIZE_ATOM}(?:{sep}{SIZE_ATOM})*", raw, re.I):
@@ -141,7 +144,9 @@ def inspect(text):
             else:
                 ambiguous = True
             continue
-        m = re.fullmatch(rf"(?:({COLOR})\s*[:–—-]\s*)?(?:{SIZE_WORD}\s*[:–—-]?\s*|(?<=:\s))(.+)", line, re.I)
+        # Remove only leading source tags and urgency markers, never arbitrary descriptions.
+        size_line = ALERT_PREFIX.sub("", line).strip(" .!:–—-‼❗⚠")
+        m = re.fullmatch(rf"(?:({COLOR})\s*[:–—-]\s*)?(?:{SIZE_STATUS}\s+)?{SIZE_WORD}\s*[:–—-]?\s*(.+)", size_line, re.I)
         if not m:
             m = re.fullmatch(rf"({COLOR})\s*[:–—-]\s*(.+)", line, re.I)
         if m:
