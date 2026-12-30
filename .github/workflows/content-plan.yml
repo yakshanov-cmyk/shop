@@ -13,15 +13,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Offline tests only; no live sends'
+        description: 'Offline tests or one private owner preview; never publish'
         required: true
         default: test
         type: choice
-        options: [test]
+        options: [test, preview]
 permissions:
   contents: read
 concurrency:
-  group: italbridge-editorial-calendar-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && 'test' || 'live' }}
+  group: italbridge-editorial-calendar-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && inputs.mode == 'test' && 'test' || 'live' }}
   cancel-in-progress: false
 jobs:
   test:
@@ -36,7 +36,7 @@ jobs:
       - run: node --test bot/test-content-plan.mjs
   live:
     needs: test
-    if: github.ref == 'refs/heads/main' && vars.ITALBRIDGE_PLAN_ENABLED == 'true' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch')
+    if: github.ref == 'refs/heads/main' && vars.ITALBRIDGE_PLAN_ENABLED == 'true' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'preview' && vars.ITALBRIDGE_PLAN_PUBLICATION == 'false'))
     permissions:
       contents: read
       models: read
@@ -56,9 +56,12 @@ jobs:
           ITALBRIDGE_PLAN_B64: ${{ secrets.ITALBRIDGE_PLAN_B64 }}
           PLAN_PAYLOAD: ${{ toJson(github.event.client_payload) }}
           EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
           CRON: ${{ github.event.schedule }}
         run: |
-          if [[ "$EVENT" == repository_dispatch ]]; then
+          if [[ "$EVENT" == workflow_dispatch && "$MODE" == preview ]]; then
+            python3 bot/content_plan.py preview
+          elif [[ "$EVENT" == repository_dispatch ]]; then
             python3 bot/content_plan.py revise
           elif [[ "$CRON" == '0,15 8 * * *' ]]; then
             python3 bot/content_plan.py draft
