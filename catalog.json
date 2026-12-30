@@ -2,6 +2,31 @@
  "updated": "2026-12-30",
  "items": [
   {
+   "post": 13656,
+   "brand": "Maje",
+   "title": "",
+   "price": 9200,
+   "old": 21600,
+   "disc": 57,
+   "eur": 83,
+   "oldEur": 195,
+   "c": "1",
+   "k": 92.02,
+   "cat": null,
+   "men": false,
+   "sale": true,
+   "date": "2026-12-30",
+   "img": "img/13656.jpg",
+   "f": 2,
+   "source": "italianshops/19702",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   }
+  },
+  {
    "post": 13652,
    "brand": "Gucci",
    "title": "",
