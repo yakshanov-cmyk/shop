@@ -8,6 +8,27 @@ class SupplierStock(unittest.TestCase):
     def test_exact_sizes(self):
         z=stock.inspect("180 €\nРазмеры: S, M, XL\nЧёрный: XS, L\nБілий: 46, 48\nЦена: 98 €")
         self.assertEqual(z["sizes"], ["S, M, XL", "Чёрный: XS, L", "Білий: 46, 48"])
+    def test_last_sizes_supplier_ukrainian_and_half_sizes(self):
+        cases=[
+            ("#Example терміново ‼️ Останні розміри 35,5, 40,5, 41\n\n325€", ["35,5, 40,5, 41"]),
+            ("#Example терміново !! Останні розміри 35,5, 39\n325€", ["35,5, 39"]),
+            ("Останні\nрозміри 35,5, 40,5, 41\n325€", ["35,5, 40,5, 41"]),
+            ("#Example Срочно! Последние размеры: 36.5, 39\n200 €", ["36.5, 39"]),
+            ("Available sizes: XS, S, M\n150€", ["XS, S, M"]),
+            ("Розміри залишилися: 38,5, 42", ["38,5, 42"]),
+        ]
+        for caption, expected in cases:
+            with self.subTest(caption=caption):
+                found=stock.inspect(caption)
+                self.assertEqual(found["sizes"], expected)
+                self.assertEqual(found["state"], "unknown")
+                rendered=stock.with_stock("<b>Example</b>\n📦 Доставка\n📏 Размеры: уточняйте у менеджера",found)
+                self.assertIn("📏 Размеры: "+expected[0],rendered)
+                self.assertNotIn("уточняйте",rendered)
+        for caption in ("#Example терміново ‼ 325€","Останні розміри 325€","Останні розміри уточнюйте", "Останні розміри 35,5, 39 за 325€", "Доставка 325€"):
+            self.assertEqual(stock.inspect(caption)["sizes"], [],caption)
+        self.assertEqual(stock.inspect("Останні розміри 35,5, 39\n❌ Продано")["state"], "sold")
+
     def test_exact_partial(self):
         z=stock.inspect("Размеры: M, L, XL\nБелый XL продан\nПродано: размер L")
         self.assertEqual(z["state"], "partial")
