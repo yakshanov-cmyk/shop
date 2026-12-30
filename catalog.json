@@ -2,6 +2,53 @@
  "updated": "2026-12-30",
  "items": [
   {
+   "post": 13653,
+   "brand": "Boss",
+   "title": "",
+   "price": 4400,
+   "old": null,
+   "disc": null,
+   "eur": 39,
+   "oldEur": null,
+   "c": "1",
+   "k": 92.02,
+   "cat": null,
+   "men": true,
+   "sale": false,
+   "date": "2026-12-30",
+   "img": "img/13653.jpg",
+   "f": 2,
+   "source": "italianshopsman/7517",
+   "stock": {
+    "state": "unknown",
+    "sizes": [],
+    "sold": [],
+    "colors": null
+   },
+   "media": [
+    {
+     "kind": "photo",
+     "src": "img/g13653_1.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13653_2.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13653_3.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13653_4.jpg"
+    },
+    {
+     "kind": "photo",
+     "src": "img/g13653_5.jpg"
+    }
+   ]
+  },
+  {
    "post": 13651,
    "brand": "Le Silla",
    "title": "",
